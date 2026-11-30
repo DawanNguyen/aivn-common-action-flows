@@ -221,3 +221,24 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Personal AI assistant / agent folders (local workspace only; never push)
+.agents/
+.claude/
+.cursor/
+.codex/
+.gemini/
+.windsurf/
+.kiro/
+.cline/
+.roo/
+.continue/
+.opencode/
+.trae/
+.augment/
+.amazonq/
+.aider*
+
+# Local GitHub repository ruleset JSON files (import via GitHub UI; never commit)
+github-rulesets/
+github-ruleset*.json

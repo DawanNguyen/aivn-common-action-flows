@@ -1,0 +1,214 @@
+name: Reusable Validate LaTeX
+
+on:
+  workflow_call:
+    inputs:
+      build_folder:
+        description: "Optional project folder to validate directly (must contain a *main*.tex file); leave empty on push to scan modified folders"
+        required: false
+        default: ""
+        type: string
+      target_tex_files:
+        description: "Optional comma-separated .tex files for standalone check"
+        required: false
+        default: ""
+        type: string
+      strict_warnings:
+        description: "Fail validation on any remaining LaTeX or Biber warning/error"
+        required: false
+        default: true
+        type: boolean
+      block_ai_folders:
+        description: "Fail if personal AI folders (.agents/, .claude/, etc.) are added/modified"
+        required: false
+        default: true
+        type: boolean
+      check_references:
+        description: "Verify all BibTeX references have a DOI or URL and that every DOI/URL is accessible"
+        required: false
+        default: true
+        type: boolean
+      upload_pdf_artifact:
+        description: "Optionally upload compiled PDFs as a 7-day artifact on success"
+        required: false
+        default: false
+        type: boolean
+      export_root:
+        description: "Root folder name for exported PDFs when upload_pdf_artifact is true"
+        required: false
+        default: "build"
+        type: string
+      texlive_image:
+        description: "Docker image used for LaTeX validation"
+        required: false
+        default: "ghcr.io/xu-cheng/texlive-full:latest"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  # Step 1: Scan files, guard AI folders, and resolve target .tex files / folders
+  scan-files:
+    name: Scan Files
+    runs-on: ubuntu-latest
+    outputs:
+      should_build: ${{ steps.detect.outputs.should_build }}
+      changed_tex_files: ${{ steps.detect.outputs.changed_tex_files }}
+      target_folders: ${{ steps.detect.outputs.target_folders }}
+      checkout_ref: ${{ steps.meta.outputs.checkout_ref }}
+      branch_name: ${{ steps.meta.outputs.branch_name }}
+    steps:
+      - name: Resolve workflow metadata
+        id: meta
+        env:
+          CHECKOUT_REF: ${{ github.sha }}
+          BRANCH_NAME: ${{ github.head_ref || github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
+        run: |
+          {
+            echo "checkout_ref=${CHECKOUT_REF}"
+            echo "branch_name=${BRANCH_NAME}"
+            echo "default_branch=${DEFAULT_BRANCH}"
+          } >> "${GITHUB_OUTPUT}"
+          {
+            echo "## Preflight"
+            echo "- **Event:** \`${GITHUB_EVENT_NAME}\`"
+            echo "- **Branch:** \`${BRANCH_NAME}\`"
+            echo "- **Commit:** \`${CHECKOUT_REF}\`"
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Checkout repository (full history for git diff)
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ steps.meta.outputs.checkout_ref }}
+          fetch-depth: 0
+
+      - name: Guard AI folders & scan changed .tex files/folders
+        id: detect
+        uses: DawanNguyen/aivn-common-action-flows/actions/detect-latex-changes@v1
+        with:
+          event-name: ${{ github.event_name }}
+          before: ${{ github.event.before }}
+          after: ${{ github.sha }}
+          base-sha: ${{ github.event.pull_request.base.sha }}
+          head-sha: ${{ github.event.pull_request.head.sha || github.sha }}
+          default-branch: ${{ steps.meta.outputs.default_branch }}
+          manual-folder: ${{ inputs.build_folder }}
+          manual-tex-files: ${{ inputs.target_tex_files }}
+          block-ai-folders: ${{ inputs.block_ai_folders }}
+
+  # Step 2: Validate directly updated .tex files standalone, one by one (skipped if none)
+  build-standalone:
+    name: Build Standalone
+    needs: [scan-files]
+    if: >-
+      needs.scan-files.outputs.should_build == 'true' &&
+      needs.scan-files.outputs.changed_tex_files != '[]'
+    runs-on: ubuntu-latest
+    container:
+      image: ${{ inputs.texlive_image }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.scan-files.outputs.checkout_ref }}
+          fetch-depth: 1
+
+      - name: Build updated .tex files standalone (one by one)
+        uses: DawanNguyen/aivn-common-action-flows/actions/build-latex@v1
+        with:
+          mode: step2
+          changed-tex-json: ${{ needs.scan-files.outputs.changed_tex_files }}
+          strict-warnings: ${{ inputs.strict_warnings }}
+
+      - name: Upload standalone failure logs (if any)
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: latex-standalone-failure-logs
+          path: .ci-artifacts/logs/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Clean standalone workspace
+        if: always()
+        uses: DawanNguyen/aivn-common-action-flows/actions/build-latex@v1
+        with:
+          mode: cleanup
+
+  # Step 3: Validate whole affected folder(s); runs whether Build Standalone succeeded or was skipped
+  build-folder:
+    name: Build Whole Folder
+    needs: [scan-files, build-standalone]
+    if: >-
+      always() &&
+      !cancelled() &&
+      needs.scan-files.result == 'success' &&
+      needs.scan-files.outputs.should_build == 'true' &&
+      (needs.build-standalone.result == 'success' || needs.build-standalone.result == 'skipped')
+    runs-on: ubuntu-latest
+    container:
+      image: ${{ inputs.texlive_image }}
+    outputs:
+      target_folders: ${{ needs.scan-files.outputs.target_folders }}
+      checkout_ref: ${{ needs.scan-files.outputs.checkout_ref }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.scan-files.outputs.checkout_ref }}
+          fetch-depth: 1
+
+      - name: Build whole affected folder(s)
+        uses: DawanNguyen/aivn-common-action-flows/actions/build-latex@v1
+        with:
+          mode: step3
+          target-folders-json: ${{ needs.scan-files.outputs.target_folders }}
+          branch-name: ${{ needs.scan-files.outputs.branch_name }}
+          export-root: ${{ inputs.export_root }}
+          strict-warnings: ${{ inputs.strict_warnings }}
+
+      - name: Upload built PDFs (optional)
+        if: success() && inputs.upload_pdf_artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: latex-built-pdfs
+          path: .ci-artifacts/pdfs/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload folder failure logs (if any)
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: latex-folder-failure-logs
+          path: .ci-artifacts/logs/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Clean folder workspace
+        if: always()
+        uses: DawanNguyen/aivn-common-action-flows/actions/build-latex@v1
+        with:
+          mode: cleanup
+
+  # Step 4: Check references.bib DOI/URL presence & accessibility (runs only after Build Whole Folder succeeds)
+  check-references:
+    name: Check References
+    needs: [build-folder]
+    if: >-
+      needs.build-folder.result == 'success' &&
+      inputs.check_references
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.build-folder.outputs.checkout_ref }}
+          fetch-depth: 1
+
+      - name: Check BibTeX references (DOI & URL presence and accessibility)
+        uses: DawanNguyen/aivn-common-action-flows/actions/check-references@v1
+        with:
+          target-folders-json: ${{ needs.build-folder.outputs.target_folders }}

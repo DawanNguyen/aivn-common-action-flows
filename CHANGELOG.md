@@ -1,0 +1,13 @@
+# Changelog
+
+## [1.0.0] - 2026-11-30
+
+### Added
+- Reusable `validate-latex` workflow (`.github/workflows/validate-latex.yml`) with sequential 4-node read-only DAG (`Scan Files` → `Build Standalone` → `Build Whole Folder` → `Check References`) supporting validation on any branch (modified folders on `push`, chosen defined project on manual run).
+- Reusable `sync-overleaf` workflow (`.github/workflows/sync-overleaf.yml`) enforcing `main`-only deploys, running `validate-latex` first, and syncing self-contained bundles to Overleaf using project IDs from GitHub Secrets.
+- Composite actions:
+  - `actions/detect-latex-changes`: strict `.tex` / immediate `.tex`-folder change detection, `*main*.tex` validation, and personal AI-folder push guard.
+  - `actions/build-latex`: standalone `.tex` checks (with auto-wrapped parent preamble for fragments), full-folder compilation checks, strict LaTeX/Biber warning & error checks, optional PDF export, and cleanup.
+  - `actions/check-references`: audits `.bib` entries for `doi`/`url` presence, verifies DOI/URL existence and accessibility, summarizes counts, and fails on missing or inaccessible references.
+  - `actions/sync-overleaf`: Overleaf Git bundler/syncer (with `shared/latex` bundling, `main`-branch guard, and secret redaction).
+- Caller workflow templates (`templates/caller-validate-latex.yml`, `templates/caller-sync-overleaf.yml`), AI `.gitignore` snippet (`templates/gitignore-ai-folders.txt`), documentation, and unit test suite (`tests/`).

@@ -1,0 +1,30 @@
+name: Check BibTeX References
+description: Verify that all BibTeX references include a DOI or URL and that every DOI and URL exists and is accessible.
+
+inputs:
+  target-folders-json:
+    description: JSON list of LaTeX folders to scan for .bib files
+    required: true
+  timeout:
+    description: HTTP request timeout in seconds per DOI/URL check
+    required: false
+    default: "15"
+  max-workers:
+    description: Concurrent HTTP worker threads
+    required: false
+    default: "10"
+
+runs:
+  using: composite
+  steps:
+    - name: Check BibTeX references (DOI & URL presence and accessibility)
+      shell: bash
+      env:
+        INPUT_TARGET_FOLDERS_JSON: ${{ inputs.target-folders-json }}
+        INPUT_TIMEOUT: ${{ inputs.timeout }}
+        INPUT_MAX_WORKERS: ${{ inputs.max-workers }}
+      run: |
+        python3 "${GITHUB_ACTION_PATH}/check_references.py" \
+          --target-folders-json "${INPUT_TARGET_FOLDERS_JSON}" \
+          --timeout "${INPUT_TIMEOUT}" \
+          --max-workers "${INPUT_MAX_WORKERS}"

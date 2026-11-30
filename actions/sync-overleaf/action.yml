@@ -1,0 +1,69 @@
+name: Sync LaTeX Project to Overleaf
+description: Bundle and sync a verified LaTeX project from main to Overleaf via Git.
+
+inputs:
+  project-name:
+    description: Project name defined in code (e.g. continual-learning)
+    required: true
+  source-folder:
+    description: LaTeX source folder to sync
+    required: true
+  shared-latex-dir:
+    description: Optional shared LaTeX directory (e.g. shared/latex) to bundle for Overleaf
+    required: false
+    default: ""
+  allowed-branch:
+    description: Branch allowed to deploy to Overleaf
+    required: false
+    default: "main"
+  current-branch:
+    description: Current Git branch name being deployed
+    required: true
+  source-sha:
+    description: Source commit SHA for commit message
+    required: false
+    default: "HEAD"
+  overleaf-git-token:
+    description: Overleaf Git authentication token (from GitHub Secrets)
+    required: false
+    default: ""
+  overleaf-project-id:
+    description: Overleaf project ID (from GitHub Secrets)
+    required: false
+    default: ""
+  dry-run:
+    description: Stage the Overleaf bundle without pushing to Overleaf
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - name: Sync project to Overleaf
+      shell: bash
+      env:
+        INPUT_PROJECT_NAME: ${{ inputs.project-name }}
+        INPUT_SOURCE_FOLDER: ${{ inputs.source-folder }}
+        INPUT_SHARED_LATEX_DIR: ${{ inputs.shared-latex-dir }}
+        INPUT_ALLOWED_BRANCH: ${{ inputs.allowed-branch }}
+        INPUT_CURRENT_BRANCH: ${{ inputs.current-branch }}
+        INPUT_SOURCE_SHA: ${{ inputs.source-sha }}
+        INPUT_DRY_RUN: ${{ inputs.dry-run }}
+        OVERLEAF_GIT_TOKEN: ${{ inputs.overleaf-git-token }}
+        OVERLEAF_PROJECT_ID: ${{ inputs.overleaf-project-id }}
+      run: |
+        if [ -n "${OVERLEAF_GIT_TOKEN}" ]; then
+          echo "::add-mask::${OVERLEAF_GIT_TOKEN}"
+        fi
+        if [ -n "${OVERLEAF_PROJECT_ID}" ]; then
+          echo "::add-mask::${OVERLEAF_PROJECT_ID}"
+        fi
+
+        python3 "${GITHUB_ACTION_PATH}/sync_overleaf.py" \
+          --project-name "${INPUT_PROJECT_NAME}" \
+          --source-folder "${INPUT_SOURCE_FOLDER}" \
+          --shared-latex-dir "${INPUT_SHARED_LATEX_DIR}" \
+          --allowed-branch "${INPUT_ALLOWED_BRANCH}" \
+          --current-branch "${INPUT_CURRENT_BRANCH}" \
+          --source-sha "${INPUT_SOURCE_SHA}" \
+          --dry-run "${INPUT_DRY_RUN}"

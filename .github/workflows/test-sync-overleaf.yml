@@ -1,0 +1,61 @@
+name: Test Sync Overleaf
+
+on:
+  workflow_dispatch:
+    inputs:
+      sample_project:
+        description: "Sample project to validate via CI and sync to Overleaf"
+        required: true
+        default: "latex-valid"
+        type: choice
+        options:
+          - latex-valid
+      dry_run:
+        description: "Stage Overleaf bundle without pushing (false = live push on main using OVERLEAF_GIT_TOKEN & OVERLEAF_PROJECT_ID_SAMPLE)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-sync-overleaf-${{ inputs.sample_project }}
+  cancel-in-progress: false
+
+jobs:
+  # Step 1: Run the full CI flow first (unit tests + sample LaTeX build + reference checks)
+  run-ci:
+    name: run-ci
+    if: inputs.dry_run || github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+
+  # Step 2: Sync verified sample project to Overleaf (runs only after CI succeeds)
+  sync-to-project:
+    name: sync-to-project
+    needs: [run-ci]
+    if: inputs.dry_run || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+
+      - name: Sync sample project to Overleaf
+        uses: ./actions/sync-overleaf
+        with:
+          project-name: ${{ inputs.sample_project }}
+          source-folder: samples/${{ inputs.sample_project }}
+          shared-latex-dir: samples/shared/latex
+          allowed-branch: ${{ inputs.dry_run && github.ref_name || 'main' }}
+          current-branch: ${{ github.ref_name }}
+          source-sha: ${{ github.sha }}
+          overleaf-git-token: ${{ secrets.OVERLEAF_GIT_TOKEN }}
+          overleaf-project-id: ${{ secrets.OVERLEAF_PROJECT_ID_SAMPLE }}
+          dry-run: ${{ inputs.dry_run }}
+
+      - name: Clean Overleaf staging workspace
+        if: always()
+        run: |
+          rm -rf .ci-overleaf-repo

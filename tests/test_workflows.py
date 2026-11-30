@@ -1,0 +1,91 @@
+import pathlib
+import unittest
+
+import yaml
+
+REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+
+class TestWorkflowAndActionYaml(unittest.TestCase):
+    def test_all_yaml_files_parse_and_avoid_node20_actions(self):
+        yaml_files = [
+            *sorted((REPO_ROOT / ".github" / "workflows").glob("*.yml")),
+            *sorted((REPO_ROOT / "actions").rglob("action.yml")),
+            *sorted((REPO_ROOT / "templates").glob("*.yml")),
+        ]
+        self.assertGreaterEqual(len(yaml_files), 9)
+        for path in yaml_files:
+            text = path.read_text(encoding="utf-8")
+            self.assertNotIn("actions/checkout@v4", text, f"Deprecated Node 20 checkout in {path}")
+            self.assertNotIn("actions/upload-artifact@v4", text, f"Deprecated Node 20 upload-artifact in {path}")
+            self.assertNotIn("actions/download-artifact@v4", text, f"Deprecated Node 20 download-artifact in {path}")
+            data = yaml.safe_load(text)
+            self.assertIsInstance(data, dict, f"Invalid YAML object in {path}")
+
+    def test_reusable_validate_latex_dag(self):
+        wf = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "validate-latex.yml").read_text(encoding="utf-8"))
+        self.assertIn("workflow_call", wf[True])
+        self.assertEqual(wf["permissions"], {"contents": "read"})
+        jobs = wf["jobs"]
+        self.assertEqual(list(jobs.keys()), ["scan-files", "build-standalone", "build-folder", "check-references"])
+        self.assertEqual(
+            [j["name"] for j in jobs.values()],
+            ["Scan Files", "Build Standalone", "Build Whole Folder", "Check References"],
+        )
+        dag = {k: v.get("needs", []) for k, v in jobs.items()}
+        self.assertEqual(
+            dag,
+            {
+                "scan-files": [],
+                "build-standalone": ["scan-files"],
+                "build-folder": ["scan-files", "build-standalone"],
+                "check-references": ["build-folder"],
+            },
+        )
+
+        caller = yaml.safe_load((REPO_ROOT / "templates" / "caller-validate-latex.yml").read_text(encoding="utf-8"))
+        self.assertNotIn("push", caller[True])
+        self.assertEqual(caller[True]["pull_request"]["types"], ["opened", "synchronize", "reopened"])
+        self.assertIn("project_name", caller[True]["workflow_dispatch"]["inputs"])
+        self.assertIn("workflow_dispatch", caller["jobs"]["validate-latex"]["with"]["build_folder"])
+        self.assertIn("validate-latex.yml@v1", caller["jobs"]["validate-latex"]["uses"])
+
+        ci_wf = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+        self.assertEqual(ci_wf[True]["pull_request"]["types"], ["opened", "synchronize", "reopened"])
+        self.assertEqual(ci_wf[True]["push"]["branches"], ["main"])
+        self.assertIn("workflow_call", ci_wf[True])
+        expected_ci_jobs = [
+            "run-unit-tests",
+            "scan-files",
+            "build-standalone",
+            "build-folder",
+            "check-references",
+        ]
+        self.assertEqual(list(ci_wf["jobs"].keys()), expected_ci_jobs)
+        self.assertEqual([j["name"] for j in ci_wf["jobs"].values()], expected_ci_jobs)
+
+        test_sync = yaml.safe_load(
+            (REPO_ROOT / ".github" / "workflows" / "test-sync-overleaf.yml").read_text(encoding="utf-8")
+        )
+        self.assertEqual(list(test_sync["jobs"].keys()), ["run-ci", "sync-to-project"])
+        self.assertEqual([j["name"] for j in test_sync["jobs"].values()], ["run-ci", "sync-to-project"])
+        self.assertEqual(test_sync["jobs"]["run-ci"]["uses"], "./.github/workflows/ci.yml")
+        self.assertEqual(test_sync["jobs"]["sync-to-project"]["needs"], ["run-ci"])
+
+    def test_reusable_sync_overleaf_dag_and_template(self):
+        wf = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "sync-overleaf.yml").read_text(encoding="utf-8"))
+        self.assertIn("workflow_call", wf[True])
+        jobs = wf["jobs"]
+        self.assertEqual(list(jobs.keys()), ["validate-latex", "sync-to-overleaf"])
+        self.assertEqual([j["name"] for j in jobs.values()], ["validate-latex", "sync-to-overleaf"])
+        self.assertIn("refs/heads/", jobs["validate-latex"]["if"])
+        self.assertEqual(jobs["sync-to-overleaf"]["needs"], ["validate-latex"])
+        self.assertIn("refs/heads/", jobs["sync-to-overleaf"]["if"])
+        self.assertIn("validate-latex.yml@v1", jobs["validate-latex"]["uses"])
+
+        caller = yaml.safe_load((REPO_ROOT / "templates" / "caller-sync-overleaf.yml").read_text(encoding="utf-8"))
+        self.assertEqual(caller["jobs"]["sync-overleaf"]["if"], "github.ref == 'refs/heads/main'")
+
+
+if __name__ == "__main__":
+    unittest.main()

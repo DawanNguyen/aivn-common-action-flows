@@ -1,0 +1,39 @@
+# Copy this file to `.github/workflows/validate-latex.yml` in any LaTeX repository.
+# - On pull request (opened, reopened, or new commits pushed to the PR): scans PR-modified .tex files/folders.
+# - On manual run (any branch): choose a defined project from `project_name` to validate.
+name: validate-latex
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+    inputs:
+      project_name:
+        description: "Defined project to validate (manual run only)"
+        required: true
+        type: choice
+        options:
+          - continual-learning
+      target_tex_files:
+        description: "Optional comma-separated .tex files for standalone check"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-latex-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate-latex:
+    uses: DawanNguyen/aivn-common-action-flows/.github/workflows/validate-latex.yml@v1
+    with:
+      build_folder: ${{ github.event_name == 'workflow_dispatch' && (inputs.project_name == 'continual-learning' && 'topics/continual-learning/latex' || '') || '' }}
+      target_tex_files: ${{ github.event_name == 'workflow_dispatch' && inputs.target_tex_files || '' }}
+      strict_warnings: true
+      block_ai_folders: true
+      check_references: true
+      upload_pdf_artifact: false
