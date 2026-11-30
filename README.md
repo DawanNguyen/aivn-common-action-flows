@@ -1,6 +1,6 @@
 # aivn-common-action-flows
 
-Central repository of reusable GitHub Actions workflows and composite actions for AI VIET NAM repositories. Consumer repositories reference these flows via `uses: DawanNguyen/aivn-common-action-flows/...` without duplicating scripts or workflow logic.
+Central repository of reusable GitHub Actions workflows and composite actions for AI VIET NAM repositories. Consumer repositories reference these flows via `uses: DawanNguyen/aivn-common-action-flows/...` without duplicating scripts or workflow boilerplate.
 
 ## Available Flows & Reuse Guides
 
@@ -28,8 +28,6 @@ Full instructions & multi-project examples: **[docs/validate-latex.md](docs/vali
 
 Full instructions, bundling details & troubleshooting: **[docs/sync-overleaf.md](docs/sync-overleaf.md)**.
 
----
-
 ## Composite Actions
 
 | Action | Path | Purpose |
@@ -43,6 +41,9 @@ Full instructions, bundling details & troubleshooting: **[docs/sync-overleaf.md]
 
 ```text
 .
+├── README.md                # Project overview & quick reuse summary
+├── CONTRIBUTING.md          # Team contribution rules & PR checklist
+├── CHANGELOG.md             # Release history
 ├── .github/workflows/       # Reusable workflows (workflow_call) + self-test CI
 ├── actions/                 # Self-contained composite actions & Python helpers
 ├── templates/               # Copy-paste caller workflows & .gitignore snippet
@@ -50,43 +51,7 @@ Full instructions, bundling details & troubleshooting: **[docs/sync-overleaf.md]
 └── docs/                    # Reuse guides & versioning policy
 ```
 
-## Local Testing & Versioning
+## Contributing & Versioning
 
-```bash
-python -m unittest discover -s tests -v
-```
-
-See [docs/versioning.md](docs/versioning.md) for tagging (`v1` / `v1.0.0`) and release instructions.
-
----
-
-## Contributing
-
-To keep shared workflows reliable across all AI VIET NAM repositories, follow these guidelines when adding or updating flows:
-
-### 1. Branch & Commit Conventions
-- Create a working branch from the latest default branch (`main`):
-  ```bash
-  git switch main
-  git pull --ff-only
-  git switch -c feat/add-notebook-check-flow
-  ```
-- Use branch prefixes: `feat/`, `fix/`, `docs/`, or `chore/` (lowercase, hyphen-separated).
-- Write Conventional Commit messages in English: `<type>: <short description>` (e.g. `feat: add notebook validation workflow`, `fix: handle empty bib files`).
-
-### 2. Adding a New Reusable Workflow or Action
-- **Keep `.github/workflows/` flat:** GitHub Actions does not support subfolders inside `.github/workflows/`. Name reusable workflows `<verb>-<domain>.yml` (e.g. `validate-latex.yml`, `sync-overleaf.yml`).
-- **Colocate scripts inside composite actions:** Put helper scripts inside `actions/<action-name>/` and invoke them via `${GITHUB_ACTION_PATH}` so consumer repositories never need to duplicate scripts.
-- **Stay on Node.js 24+ official actions:** Use `actions/checkout@v5`, `actions/upload-artifact@v6`, `actions/download-artifact@v7` (avoid deprecated `@v4` / Node.js 20 actions).
-- **Never commit secrets or personal AI folders:** Keep tokens/project IDs in GitHub Secrets only and keep `.agents/`, `.claude/`, `.cursor/`, `.gemini/`, etc. out of Git.
-- **Keep docs & templates in sync:** When adding a workflow or changing inputs, update:
-  1. Caller stub in `templates/caller-<name>.yml`
-  2. Reuse guide in `docs/<name>.md` and the catalog table in `README.md`
-  3. Unit + YAML/DAG tests in `tests/`
-  4. Release notes in `CHANGELOG.md`
-
-### 3. Before Opening a Pull Request
-- [ ] Run `python -m unittest discover -s tests -v` and ensure all tests pass.
-- [ ] Verify YAML syntax and internal Markdown links.
-- [ ] Confirm `git status` contains only intended files (no personal AI folders, build artifacts, or credentials).
-- [ ] Open a PR into `main` describing the change, affected inputs/outputs, and how it was tested. Wait for at least one team review before merging and moving the floating `v1` tag (see [docs/versioning.md](docs/versioning.md)).
+- See [CONTRIBUTING.md](CONTRIBUTING.md) for branching, commit conventions, workflow rules, and PR checklist.
+- See [docs/versioning.md](docs/versioning.md) for tagging (`v1` / `v1.0.0`) and release instructions.
