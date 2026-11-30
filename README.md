@@ -1,6 +1,24 @@
-# aivn-common-action-flows
+<div align="center">
 
-Central repository of reusable GitHub Actions workflows and composite actions for AI VIET NAM repositories. Consumer repositories reference these flows via `uses: DawanNguyen/aivn-common-action-flows/...` without duplicating scripts or workflow boilerplate.
+# ⚙️ AI VIET NAM · COMMON ACTION FLOWS
+
+### Reusable CI/CD · Automated Validation · Seamless Deployment
+
+**Central repository of reusable GitHub Actions workflows and composite actions — [AI VIET NAM](https://aivietnam.edu.vn)**
+
+![Platform](https://img.shields.io/badge/Platform-GitHub_Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white)
+![LaTeX](https://img.shields.io/badge/LaTeX-Validation-008080?style=for-the-badge&logo=latex&logoColor=white)
+![Overleaf](https://img.shields.io/badge/Overleaf-Git_Sync-47A141?style=for-the-badge&logo=overleaf&logoColor=white)
+
+[**🌐 AI VIET NAM Website**](https://aivietnam.edu.vn) &nbsp;·&nbsp; [**✅ Validate LaTeX**](docs/validate-latex.md) &nbsp;·&nbsp; [**🍃 Sync Overleaf**](docs/sync-overleaf.md) &nbsp;·&nbsp; [**🤝 Contributing**](CONTRIBUTING.md)
+
+---
+
+*Write once, validate everywhere, deploy safely.*
+
+</div>
+
+Consumer repositories reference these flows via `uses: DawanNguyen/aivn-common-action-flows/...` without duplicating scripts or workflow boilerplate.
 
 ## Available Flows & Reuse Guides
 
@@ -55,3 +73,12 @@ Full instructions, bundling details & troubleshooting: **[docs/sync-overleaf.md]
 
 - See [CONTRIBUTING.md](CONTRIBUTING.md) for branching, commit conventions, workflow rules, and PR checklist.
 - See [docs/versioning.md](docs/versioning.md) for tagging (`v1` / `v1.0.0`) and release instructions.
+
+---
+
+<div align="center">
+
+**[AI VIET NAM](https://aivietnam.edu.vn) · 2026**<br>
+*Reusable workflows for reliable learning materials and research repositories.*
+
+</div>
