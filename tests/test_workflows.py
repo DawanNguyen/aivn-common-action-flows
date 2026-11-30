@@ -70,6 +70,9 @@ class TestWorkflowAndActionYaml(unittest.TestCase):
         self.assertEqual(list(test_sync["jobs"].keys()), ["run-ci", "sync-to-project"])
         self.assertEqual([j["name"] for j in test_sync["jobs"].values()], ["run-ci", "sync-to-project"])
         self.assertIn("steps", test_sync["jobs"]["run-ci"])
+        self.assertFalse(
+            any(step.get("with", {}).get("mode") == "step2" for step in test_sync["jobs"]["run-ci"]["steps"])
+        )
         self.assertEqual(test_sync["jobs"]["sync-to-project"]["needs"], ["run-ci"])
 
     def test_reusable_sync_overleaf_dag_and_template(self):
@@ -80,6 +83,9 @@ class TestWorkflowAndActionYaml(unittest.TestCase):
         self.assertEqual([j["name"] for j in jobs.values()], ["validate-latex", "sync-to-overleaf"])
         self.assertIn("refs/heads/", jobs["validate-latex"]["if"])
         self.assertIn("steps", jobs["validate-latex"])
+        self.assertFalse(
+            any(step.get("with", {}).get("mode") == "step2" for step in jobs["validate-latex"]["steps"])
+        )
         self.assertEqual(jobs["sync-to-overleaf"]["needs"], ["validate-latex"])
         self.assertIn("refs/heads/", jobs["sync-to-overleaf"]["if"])
 

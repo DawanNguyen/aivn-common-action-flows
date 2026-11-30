@@ -24,7 +24,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Node 1: Run all CI checks (unit tests + scan + standalone + folder + check references) in one node
+  # Node 1: Run all CI checks (unit tests + scan + folder build + check references) in one node
   run-ci:
     name: run-ci
     if: inputs.dry_run || github.ref == 'refs/heads/main'
@@ -67,15 +67,6 @@ jobs:
         with:
           event-name: workflow_dispatch
           manual-folder: samples/${{ inputs.sample_project }}
-          manual-tex-files: samples/${{ inputs.sample_project }}/section-intro.tex
-
-      - name: Build standalone sample fragment
-        if: steps.detect.outputs.changed_tex_files != '[]'
-        uses: ./actions/build-latex
-        with:
-          mode: step2
-          changed-tex-json: ${{ steps.detect.outputs.changed_tex_files }}
-          strict-warnings: true
 
       - name: Build whole sample folder
         uses: ./actions/build-latex
