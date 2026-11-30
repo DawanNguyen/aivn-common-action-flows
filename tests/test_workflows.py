@@ -69,7 +69,7 @@ class TestWorkflowAndActionYaml(unittest.TestCase):
         )
         self.assertEqual(list(test_sync["jobs"].keys()), ["run-ci", "sync-to-project"])
         self.assertEqual([j["name"] for j in test_sync["jobs"].values()], ["run-ci", "sync-to-project"])
-        self.assertEqual(test_sync["jobs"]["run-ci"]["uses"], "./.github/workflows/ci.yml")
+        self.assertIn("steps", test_sync["jobs"]["run-ci"])
         self.assertEqual(test_sync["jobs"]["sync-to-project"]["needs"], ["run-ci"])
 
     def test_reusable_sync_overleaf_dag_and_template(self):
@@ -79,9 +79,9 @@ class TestWorkflowAndActionYaml(unittest.TestCase):
         self.assertEqual(list(jobs.keys()), ["validate-latex", "sync-to-overleaf"])
         self.assertEqual([j["name"] for j in jobs.values()], ["validate-latex", "sync-to-overleaf"])
         self.assertIn("refs/heads/", jobs["validate-latex"]["if"])
+        self.assertIn("steps", jobs["validate-latex"])
         self.assertEqual(jobs["sync-to-overleaf"]["needs"], ["validate-latex"])
         self.assertIn("refs/heads/", jobs["sync-to-overleaf"]["if"])
-        self.assertIn("validate-latex.yml@v1", jobs["validate-latex"]["uses"])
 
         caller = yaml.safe_load((REPO_ROOT / "templates" / "caller-sync-overleaf.yml").read_text(encoding="utf-8"))
         self.assertEqual(caller["jobs"]["sync-overleaf"]["if"], "github.ref == 'refs/heads/main'")

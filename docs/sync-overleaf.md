@@ -6,11 +6,12 @@ Reusable GitHub Actions workflow (`DawanNguyen/aivn-common-action-flows/.github/
 
 ```mermaid
 flowchart LR
-    B["Validate LaTeX (validate-latex.yml)"] -->|"success (main branch only)"| S["Sync to Overleaf (master)"]
+    B["validate-latex (scan + build + references)"] -->|"success (main branch only)"| S["sync-to-overleaf (master)"]
 ```
 
+- **2-node graph:** All validation steps (`detect-latex-changes` → `build-latex` → `check-references`) run inside a single `validate-latex` node (sharing one TeX Live container), followed by `sync-to-overleaf`.
 - **Strict `main`-only policy:** Both jobs enforce `if: github.ref == format('refs/heads/{0}', inputs.allowed_branch)` (default: `main`). Running from any dev branch skips immediately without deploying.
-- **Safety gate:** **Sync to Overleaf** runs **only** after **Validate LaTeX** (`Scan Files` → `Build Standalone` → `Build Whole Folder` → `Check References`) passes completely.
+- **Safety gate:** `sync-to-overleaf` runs **only** after `validate-latex` passes completely.
 
 ---
 
