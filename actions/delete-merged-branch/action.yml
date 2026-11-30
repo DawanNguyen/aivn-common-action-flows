@@ -1,0 +1,87 @@
+name: Delete Merged Dev Branch
+description: Safely delete a merged pull request's head branch after merge into the target base branch.
+
+inputs:
+  github-token:
+    description: GitHub token with contents:write permission
+    required: true
+  repository:
+    description: Base repository full name (owner/repo)
+    required: true
+  head-repo:
+    description: PR head repository full name (owner/repo)
+    required: true
+  head-branch:
+    description: PR head branch name to delete
+    required: true
+  base-branch:
+    description: PR base branch name
+    required: true
+  target-base-branch:
+    description: Only delete branches merged into this base branch
+    required: false
+    default: "main"
+  pr-merged:
+    description: Whether the closed PR was merged (true/false)
+    required: true
+  pr-number:
+    description: Pull request number (for summary logging)
+    required: false
+    default: ""
+  protected-branches:
+    description: Comma-separated branch names or glob patterns that must never be deleted
+    required: false
+    default: "main,master,develop,release/*"
+  allowed-prefixes:
+    description: Optional comma-separated branch prefixes eligible for deletion (empty = any non-protected branch)
+    required: false
+    default: ""
+  api-url:
+    description: GitHub REST API base URL
+    required: false
+    default: "https://api.github.com"
+  dry-run:
+    description: Evaluate guards and log without deleting the branch
+    required: false
+    default: "false"
+
+outputs:
+  deleted:
+    description: Whether the branch was deleted by this action (true/false)
+    value: ${{ steps.delete.outputs.deleted }}
+  reason:
+    description: Human-readable outcome or skip reason
+    value: ${{ steps.delete.outputs.reason }}
+
+runs:
+  using: composite
+  steps:
+    - name: Delete merged dev branch
+      id: delete
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        INPUT_REPOSITORY: ${{ inputs.repository }}
+        INPUT_HEAD_REPO: ${{ inputs.head-repo }}
+        INPUT_HEAD_BRANCH: ${{ inputs.head-branch }}
+        INPUT_BASE_BRANCH: ${{ inputs.base-branch }}
+        INPUT_TARGET_BASE_BRANCH: ${{ inputs.target-base-branch }}
+        INPUT_PR_MERGED: ${{ inputs.pr-merged }}
+        INPUT_PR_NUMBER: ${{ inputs.pr-number }}
+        INPUT_PROTECTED_BRANCHES: ${{ inputs.protected-branches }}
+        INPUT_ALLOWED_PREFIXES: ${{ inputs.allowed-prefixes }}
+        INPUT_API_URL: ${{ inputs.api-url }}
+        INPUT_DRY_RUN: ${{ inputs.dry-run }}
+      run: |
+        python3 "${GITHUB_ACTION_PATH}/delete_merged_branch.py" \
+          --repository "${INPUT_REPOSITORY}" \
+          --head-repo "${INPUT_HEAD_REPO}" \
+          --head-branch "${INPUT_HEAD_BRANCH}" \
+          --base-branch "${INPUT_BASE_BRANCH}" \
+          --target-base-branch "${INPUT_TARGET_BASE_BRANCH}" \
+          --pr-merged "${INPUT_PR_MERGED}" \
+          --pr-number "${INPUT_PR_NUMBER}" \
+          --protected-branches "${INPUT_PROTECTED_BRANCHES}" \
+          --allowed-prefixes "${INPUT_ALLOWED_PREFIXES}" \
+          --api-url "${INPUT_API_URL}" \
+          --dry-run "${INPUT_DRY_RUN}"

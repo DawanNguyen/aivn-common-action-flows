@@ -1,0 +1,54 @@
+name: Reusable Delete Merged Branch
+
+on:
+  workflow_call:
+    inputs:
+      target_base_branch:
+        description: "Only delete head branches from PRs merged into this base branch"
+        required: false
+        default: "main"
+        type: string
+      protected_branches:
+        description: "Comma-separated branch names or glob patterns that must never be deleted"
+        required: false
+        default: "main,master,develop,release/*"
+        type: string
+      allowed_prefixes:
+        description: "Optional comma-separated branch prefixes eligible for deletion (empty = any non-protected branch)"
+        required: false
+        default: ""
+        type: string
+      dry_run:
+        description: "Evaluate guards and log without actually deleting the branch"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  delete-merged-branch:
+    name: delete-merged-branch
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.base.ref == inputs.target_base_branch &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete merged dev branch
+        uses: DawanNguyen/aivn-common-action-flows/actions/delete-merged-branch@v1
+        with:
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          head-repo: ${{ github.event.pull_request.head.repo.full_name }}
+          head-branch: ${{ github.event.pull_request.head.ref }}
+          base-branch: ${{ github.event.pull_request.base.ref }}
+          target-base-branch: ${{ inputs.target_base_branch }}
+          pr-merged: ${{ github.event.pull_request.merged }}
+          pr-number: ${{ github.event.pull_request.number }}
+          protected-branches: ${{ inputs.protected_branches }}
+          allowed-prefixes: ${{ inputs.allowed_prefixes }}
+          api-url: ${{ github.api_url }}
+          dry-run: ${{ inputs.dry_run }}

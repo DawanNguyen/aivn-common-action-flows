@@ -92,6 +92,33 @@ class TestWorkflowAndActionYaml(unittest.TestCase):
         caller = yaml.safe_load((REPO_ROOT / "templates" / "caller-sync-overleaf.yml").read_text(encoding="utf-8"))
         self.assertEqual(caller["jobs"]["sync-overleaf"]["if"], "github.ref == 'refs/heads/main'")
 
+    def test_reusable_delete_merged_branch_and_template(self):
+        wf = yaml.safe_load(
+            (REPO_ROOT / ".github" / "workflows" / "delete-merged-branch.yml").read_text(encoding="utf-8")
+        )
+        self.assertIn("workflow_call", wf[True])
+        self.assertEqual(wf["permissions"], {"contents": "write"})
+        jobs = wf["jobs"]
+        self.assertEqual(list(jobs.keys()), ["delete-merged-branch"])
+        self.assertEqual(jobs["delete-merged-branch"]["name"], "delete-merged-branch")
+        self.assertIn("github.event.pull_request.merged == true", jobs["delete-merged-branch"]["if"])
+
+        cleanup = yaml.safe_load(
+            (REPO_ROOT / ".github" / "workflows" / "cleanup-merged-branch.yml").read_text(encoding="utf-8")
+        )
+        self.assertEqual(cleanup[True]["pull_request"]["types"], ["closed"])
+        self.assertEqual(cleanup[True]["pull_request"]["branches"], ["main"])
+        self.assertEqual(cleanup["permissions"], {"contents": "write"})
+        self.assertEqual(list(cleanup["jobs"].keys()), ["delete-merged-branch"])
+
+        caller = yaml.safe_load(
+            (REPO_ROOT / "templates" / "caller-delete-merged-branch.yml").read_text(encoding="utf-8")
+        )
+        self.assertEqual(caller[True]["pull_request"]["types"], ["closed"])
+        self.assertEqual(caller[True]["pull_request"]["branches"], ["main"])
+        self.assertEqual(caller["permissions"], {"contents": "write"})
+        self.assertIn("delete-merged-branch.yml@v1", caller["jobs"]["delete-merged-branch"]["uses"])
+
 
 if __name__ == "__main__":
     unittest.main()

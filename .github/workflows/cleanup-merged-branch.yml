@@ -1,0 +1,39 @@
+name: Cleanup Merged Branch
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  delete-merged-branch:
+    name: delete-merged-branch
+    if: >-
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Delete merged dev branch
+        uses: ./actions/delete-merged-branch
+        with:
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          head-repo: ${{ github.event.pull_request.head.repo.full_name }}
+          head-branch: ${{ github.event.pull_request.head.ref }}
+          base-branch: ${{ github.event.pull_request.base.ref }}
+          target-base-branch: main
+          pr-merged: ${{ github.event.pull_request.merged }}
+          pr-number: ${{ github.event.pull_request.number }}
+          protected-branches: main,master,develop,release/*
+          allowed-prefixes: ""
+          api-url: ${{ github.api_url }}
+          dry-run: false

@@ -1,0 +1,24 @@
+# Copy this file to `.github/workflows/delete-merged-branch.yml` in any repository.
+# Automatically deletes the PR's dev branch after it is merged into `main`.
+# Skips unmerged PRs, fork PRs, protected branches, and already-deleted branches.
+name: delete-merged-branch
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  delete-merged-branch:
+    if: >-
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    uses: DawanNguyen/aivn-common-action-flows/.github/workflows/delete-merged-branch.yml@v1
+    with:
+      target_base_branch: main
+      protected_branches: main,master,develop,release/*
+      allowed_prefixes: ""
+      dry_run: false
