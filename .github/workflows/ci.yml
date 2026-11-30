@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-and-test:
+    name: Validate Workflows & Run Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Install PyYAML for workflow validation
+        run: |
+          python3 -m pip install --quiet pyyaml
+
+      - name: Run unit tests & YAML checks
+        run: |
+          python3 -m unittest discover -s tests -v

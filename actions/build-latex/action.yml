@@ -1,0 +1,78 @@
+name: Build LaTeX
+description: Run standalone .tex builds, full-folder LaTeX builds, or workspace cleanup.
+
+inputs:
+  mode:
+    description: "Execution mode: 'step2' (standalone), 'step3' (folder), or 'cleanup'"
+    required: true
+  changed-tex-json:
+    description: JSON list of changed .tex paths (required when mode=step2)
+    required: false
+    default: "[]"
+  target-folders-json:
+    description: JSON list of target folders (required when mode=step3)
+    required: false
+    default: "[]"
+  branch-name:
+    description: Branch name for exported PDF path (used when mode=step3)
+    required: false
+    default: "local"
+  export-root:
+    description: Root folder name for exported PDFs (used when mode=step3)
+    required: false
+    default: "build"
+  strict-warnings:
+    description: Fail build on any remaining LaTeX or Biber warning/error
+    required: false
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - name: Verify TeX Live & Python environment
+      if: inputs.mode != 'cleanup'
+      shell: bash
+      run: |
+        if ! command -v python3 >/dev/null 2>&1; then
+          if command -v apk >/dev/null 2>&1; then
+            apk add --no-cache python3
+          elif command -v apt-get >/dev/null 2>&1; then
+            apt-get update && apt-get install -y --no-install-recommends python3
+          fi
+        fi
+        python3 --version
+        pdflatex --version | head -n 1
+        biber --version
+        latexmk --version | head -n 1
+
+    - name: Run LaTeX build helper
+      shell: bash
+      env:
+        INPUT_MODE: ${{ inputs.mode }}
+        INPUT_CHANGED_TEX_JSON: ${{ inputs.changed-tex-json }}
+        INPUT_TARGET_FOLDERS_JSON: ${{ inputs.target-folders-json }}
+        INPUT_BRANCH_NAME: ${{ inputs.branch-name }}
+        INPUT_EXPORT_ROOT: ${{ inputs.export-root }}
+        INPUT_STRICT_WARNINGS: ${{ inputs.strict-warnings }}
+      run: |
+        case "${INPUT_MODE}" in
+          step2)
+            python3 "${GITHUB_ACTION_PATH}/build_latex.py" step2 \
+              --changed-tex-json "${INPUT_CHANGED_TEX_JSON}" \
+              --strict-warnings "${INPUT_STRICT_WARNINGS}"
+            ;;
+          step3)
+            python3 "${GITHUB_ACTION_PATH}/build_latex.py" step3 \
+              --target-folders-json "${INPUT_TARGET_FOLDERS_JSON}" \
+              --branch-name "${INPUT_BRANCH_NAME}" \
+              --export-root "${INPUT_EXPORT_ROOT}" \
+              --strict-warnings "${INPUT_STRICT_WARNINGS}"
+            ;;
+          cleanup)
+            python3 "${GITHUB_ACTION_PATH}/build_latex.py" cleanup
+            ;;
+          *)
+            echo "ERROR: Unknown mode '${INPUT_MODE}'. Expected 'step2', 'step3', or 'cleanup'." >&2
+            exit 2
+            ;;
+        esac

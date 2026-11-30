@@ -1,0 +1,78 @@
+name: Detect LaTeX Changes
+description: Guard against personal AI folders and detect modified .tex files or immediate .tex folders.
+
+inputs:
+  event-name:
+    description: GitHub event name (push, pull_request, workflow_dispatch)
+    required: true
+  before:
+    description: Previous commit SHA for push events
+    required: false
+    default: ""
+  after:
+    description: Target commit SHA
+    required: false
+    default: "HEAD"
+  base-sha:
+    description: Pull request base SHA
+    required: false
+    default: ""
+  head-sha:
+    description: Pull request merge/head SHA
+    required: false
+    default: ""
+  default-branch:
+    description: Repository default branch name
+    required: false
+    default: "main"
+  manual-folder:
+    description: Optional folder to rebuild directly (must contain *main*.tex)
+    required: false
+    default: ""
+  manual-tex-files:
+    description: Optional comma-separated .tex files for standalone build
+    required: false
+    default: ""
+  block-ai-folders:
+    description: Fail when personal AI assistant folders (.agents/, .claude/, etc.) are added/modified
+    required: false
+    default: "true"
+
+outputs:
+  should_build:
+    description: "'true' if LaTeX build should run, else 'false'"
+    value: ${{ steps.detect.outputs.should_build }}
+  changed_tex_files:
+    description: JSON array of directly modified .tex files
+    value: ${{ steps.detect.outputs.changed_tex_files }}
+  target_folders:
+    description: JSON array of affected folders containing .tex files
+    value: ${{ steps.detect.outputs.target_folders }}
+
+runs:
+  using: composite
+  steps:
+    - name: Detect LaTeX changes
+      id: detect
+      shell: bash
+      env:
+        INPUT_EVENT_NAME: ${{ inputs.event-name }}
+        INPUT_BEFORE: ${{ inputs.before }}
+        INPUT_AFTER: ${{ inputs.after }}
+        INPUT_BASE_SHA: ${{ inputs.base-sha }}
+        INPUT_HEAD_SHA: ${{ inputs.head-sha }}
+        INPUT_DEFAULT_BRANCH: ${{ inputs.default-branch }}
+        INPUT_MANUAL_FOLDER: ${{ inputs.manual-folder }}
+        INPUT_MANUAL_TEX_FILES: ${{ inputs.manual-tex-files }}
+        INPUT_BLOCK_AI_FOLDERS: ${{ inputs.block-ai-folders }}
+      run: |
+        python3 "${GITHUB_ACTION_PATH}/detect_latex_changes.py" \
+          --event-name "${INPUT_EVENT_NAME}" \
+          --before "${INPUT_BEFORE}" \
+          --after "${INPUT_AFTER}" \
+          --base-sha "${INPUT_BASE_SHA}" \
+          --head-sha "${INPUT_HEAD_SHA}" \
+          --default-branch "${INPUT_DEFAULT_BRANCH}" \
+          --manual-folder "${INPUT_MANUAL_FOLDER}" \
+          --manual-tex-files "${INPUT_MANUAL_TEX_FILES}" \
+          --block-ai-folders "${INPUT_BLOCK_AI_FOLDERS}"

@@ -1,0 +1,40 @@
+# Copy this file to `.github/workflows/sync-overleaf.yml` in any LaTeX repository.
+# Project names are defined directly below; actual Overleaf project IDs stay in GitHub Secrets:
+#   - OVERLEAF_GIT_TOKEN
+#   - OVERLEAF_PROJECT_ID_CONTINUAL_LEARNING (add one secret per project)
+name: sync-overleaf
+
+on:
+  workflow_dispatch:
+    inputs:
+      project_name:
+        description: "Project to build and sync to Overleaf"
+        required: true
+        type: choice
+        options:
+          - continual-learning
+      dry_run:
+        description: "Build and stage Overleaf bundle without pushing to Overleaf"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: sync-overleaf-${{ inputs.project_name }}
+  cancel-in-progress: false
+
+jobs:
+  sync-overleaf:
+    if: github.ref == 'refs/heads/main'
+    uses: DawanNguyen/aivn-common-action-flows/.github/workflows/sync-overleaf.yml@v1
+    with:
+      project_name: ${{ inputs.project_name }}
+      build_folder: ${{ inputs.project_name == 'continual-learning' && 'topics/continual-learning/latex' || '' }}
+      project_id_secret: ${{ inputs.project_name == 'continual-learning' && 'OVERLEAF_PROJECT_ID_CONTINUAL_LEARNING' || '' }}
+      shared_latex_dir: shared/latex
+      allowed_branch: main
+      strict_warnings: true
+      block_ai_folders: true
+      check_references: true
+      dry_run: ${{ inputs.dry_run }}
+    secrets: inherit

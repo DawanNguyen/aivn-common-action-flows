@@ -1,0 +1,99 @@
+name: Reusable Sync Overleaf
+
+on:
+  workflow_call:
+    inputs:
+      project_name:
+        description: "Project name defined in caller workflow (e.g. continual-learning)"
+        required: true
+        type: string
+      build_folder:
+        description: "LaTeX folder for the selected project (must contain a *main*.tex file)"
+        required: true
+        type: string
+      project_id_secret:
+        description: "GitHub Actions secret name storing the Overleaf project ID"
+        required: true
+        type: string
+      shared_latex_dir:
+        description: "Optional shared LaTeX folder (e.g. shared/latex) to bundle for Overleaf"
+        required: false
+        default: "shared/latex"
+        type: string
+      allowed_branch:
+        description: "Only allow deploying to Overleaf from this branch"
+        required: false
+        default: "main"
+        type: string
+      strict_warnings:
+        description: "Fail Step 1 LaTeX build on any warning or error before syncing"
+        required: false
+        default: true
+        type: boolean
+      block_ai_folders:
+        description: "Block personal AI folders during Step 1 build verification"
+        required: false
+        default: true
+        type: boolean
+      check_references:
+        description: "Verify all BibTeX references have accessible DOIs/URLs during Step 1 verification"
+        required: false
+        default: true
+        type: boolean
+      texlive_image:
+        description: "Docker image used for Step 1 LaTeX build verification"
+        required: false
+        default: "ghcr.io/xu-cheng/texlive-full:latest"
+        type: string
+      dry_run:
+        description: "Stage Overleaf bundle without pushing to Overleaf"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  # Step 1: Run reusable validate-latex workflow (only runs on allowed_branch, default main)
+  validate-latex:
+    name: Validate LaTeX
+    if: github.ref == format('refs/heads/{0}', inputs.allowed_branch)
+    uses: DawanNguyen/aivn-common-action-flows/.github/workflows/validate-latex.yml@v1
+    with:
+      build_folder: ${{ inputs.build_folder }}
+      upload_pdf_artifact: false
+      strict_warnings: ${{ inputs.strict_warnings }}
+      block_ai_folders: ${{ inputs.block_ai_folders }}
+      check_references: ${{ inputs.check_references }}
+      texlive_image: ${{ inputs.texlive_image }}
+
+  # Step 2: Sync verified project to Overleaf (runs only on allowed_branch AND after Step 1 succeeds)
+  sync-to-overleaf:
+    name: Sync to Overleaf
+    needs: [validate-latex]
+    if: github.ref == format('refs/heads/{0}', inputs.allowed_branch)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+
+      - name: Sync project to Overleaf
+        uses: DawanNguyen/aivn-common-action-flows/actions/sync-overleaf@v1
+        with:
+          project-name: ${{ inputs.project_name }}
+          source-folder: ${{ inputs.build_folder }}
+          shared-latex-dir: ${{ inputs.shared_latex_dir }}
+          allowed-branch: ${{ inputs.allowed_branch }}
+          current-branch: ${{ github.ref_name }}
+          source-sha: ${{ github.sha }}
+          overleaf-git-token: ${{ secrets.OVERLEAF_GIT_TOKEN }}
+          overleaf-project-id: ${{ secrets[inputs.project_id_secret] }}
+          dry-run: ${{ inputs.dry_run }}
+
+      - name: Clean Overleaf staging workspace
+        if: always()
+        run: |
+          rm -rf .ci-overleaf-repo
