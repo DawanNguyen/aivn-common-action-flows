@@ -21,10 +21,144 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v5
 
-      - name: Install PyYAML for workflow validation
-        run: |
-          python3 -m pip install --quiet pyyaml
-
       - name: Run unit tests & YAML checks
         run: |
-          python3 -m unittest discover -s tests -v
+          if python3 -c "import yaml" >/dev/null 2>&1; then
+            python3 -B -m unittest discover -s tests -v
+          else
+            python3 -m venv .ci-venv
+            .ci-venv/bin/pip install --quiet pyyaml
+            .ci-venv/bin/python -B -m unittest discover -s tests -v
+          fi
+
+  sample-scan-files:
+    name: Sample - Scan Files
+    needs: [validate-and-test]
+    runs-on: ubuntu-latest
+    outputs:
+      should_build: ${{ steps.detect.outputs.should_build }}
+      changed_tex_files: ${{ steps.detect.outputs.changed_tex_files }}
+      target_folders: ${{ steps.detect.outputs.target_folders }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+
+      - name: Scan valid sample project
+        id: detect
+        uses: ./actions/detect-latex-changes
+        with:
+          event-name: workflow_dispatch
+          manual-folder: samples/latex-valid
+          manual-tex-files: samples/latex-valid/section-intro.tex
+
+  sample-build-standalone:
+    name: Sample - Build Standalone
+    needs: [sample-scan-files]
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/xu-cheng/texlive-full:latest
+    outputs:
+      target_folders: ${{ needs.sample-scan-files.outputs.target_folders }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+
+      - name: Run standalone build on sample fragment
+        uses: ./actions/build-latex
+        with:
+          mode: step2
+          changed-tex-json: ${{ needs.sample-scan-files.outputs.changed_tex_files }}
+          strict-warnings: true
+
+      - name: Upload standalone failure logs (if any)
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: sample-standalone-failure-logs
+          path: .ci-artifacts/logs/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Clean workspace
+        if: always()
+        uses: ./actions/build-latex
+        with:
+          mode: cleanup
+
+  sample-build-folder:
+    name: Sample - Build Whole Folder
+    needs: [sample-build-standalone]
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/xu-cheng/texlive-full:latest
+    outputs:
+      target_folders: ${{ needs.sample-build-standalone.outputs.target_folders }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+
+      - name: Run full-folder build on sample project
+        uses: ./actions/build-latex
+        with:
+          mode: step3
+          target-folders-json: ${{ needs.sample-build-standalone.outputs.target_folders }}
+          branch-name: ${{ github.head_ref || github.ref_name }}
+          export-root: build
+          strict-warnings: true
+
+      - name: Upload folder failure logs (if any)
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: sample-folder-failure-logs
+          path: .ci-artifacts/logs/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Clean workspace
+        if: always()
+        uses: ./actions/build-latex
+        with:
+          mode: cleanup
+
+  sample-check-references:
+    name: Sample - Check References
+    needs: [sample-build-folder]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+
+      - name: Run BibTeX DOI/URL check on sample references
+        uses: ./actions/check-references
+        with:
+          target-folders-json: ${{ needs.sample-build-folder.outputs.target_folders }}
+
+  sample-sync-overleaf-dry-run:
+    name: Sample - Sync Overleaf (Dry Run)
+    needs: [sample-check-references]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+
+      - name: Stage Overleaf bundle for sample project (dry-run)
+        uses: ./actions/sync-overleaf
+        with:
+          project-name: latex-valid
+          source-folder: samples/latex-valid
+          shared-latex-dir: samples/shared/latex
+          allowed-branch: ${{ github.head_ref || github.ref_name }}
+          current-branch: ${{ github.head_ref || github.ref_name }}
+          source-sha: ${{ github.sha }}
+          dry-run: true
