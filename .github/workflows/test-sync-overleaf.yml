@@ -25,8 +25,8 @@ concurrency:
 
 jobs:
   # Node 1: Run all CI checks (unit tests + scan + folder build + check references) in one node
-  run-ci:
-    name: run-ci
+  run-ci-jobs:
+    name: run-ci-jobs
     if: inputs.dry_run || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     container:
@@ -97,10 +97,10 @@ jobs:
         with:
           mode: cleanup
 
-  # Node 2: Sync verified sample project to Overleaf (runs only after run-ci succeeds)
+  # Node 2: Sync verified sample project to Overleaf (runs only after run-ci-jobs succeeds)
   sync-to-project:
     name: sync-to-project
-    needs: [run-ci]
+    needs: [run-ci-jobs]
     if: inputs.dry_run || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
