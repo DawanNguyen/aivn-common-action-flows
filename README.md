@@ -39,6 +39,7 @@ Consumer repositories reference these flows via `uses: DawanNguyen/aivn-common-a
 ├── CHANGELOG.md                          # Release history
 ├── LICENSE
 ├── .github/
+│   ├── CODEOWNERS                        # Default PR code owner (@DawanNguyen)
 │   ├── pull_request_template.md          # Standard PR description & checklist
 │   └── workflows/
 │       ├── ci.yml                        # Self-test workflow (YAML & unit tests)

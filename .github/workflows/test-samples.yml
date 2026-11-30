@@ -16,8 +16,13 @@ on:
         required: false
         default: true
         type: boolean
-      run_sync_overleaf_dry_run:
-        description: "Also test Sync Overleaf bundling in dry-run mode"
+      run_sync_overleaf:
+        description: "Run Sync Overleaf after Check References passes"
+        required: false
+        default: true
+        type: boolean
+      overleaf_dry_run:
+        description: "Dry-run mode (true = stage only; false = live push to Overleaf on main using OVERLEAF_GIT_TOKEN & OVERLEAF_PROJECT_ID_SAMPLE)"
         required: false
         default: true
         type: boolean
@@ -69,6 +74,15 @@ jobs:
           changed-tex-json: ${{ needs.scan-files.outputs.changed_tex_files }}
           strict-warnings: true
 
+      - name: Upload standalone failure logs (if any)
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: sample-standalone-failure-logs
+          path: .ci-artifacts/logs/
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Clean workspace
         if: always()
         uses: ./actions/build-latex
@@ -87,6 +101,8 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/xu-cheng/texlive-full:latest
+    outputs:
+      target_folders: ${{ needs.scan-files.outputs.target_folders }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
@@ -102,6 +118,15 @@ jobs:
           export-root: build
           strict-warnings: true
 
+      - name: Upload folder failure logs (if any)
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: sample-folder-failure-logs
+          path: .ci-artifacts/logs/
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Clean workspace
         if: always()
         uses: ./actions/build-latex
@@ -110,7 +135,7 @@ jobs:
 
   check-references:
     name: Check References
-    needs: [scan-files, build-folder]
+    needs: [build-folder]
     if: needs.build-folder.result == 'success'
     runs-on: ubuntu-latest
     steps:
@@ -122,12 +147,15 @@ jobs:
       - name: Run BibTeX DOI/URL check
         uses: ./actions/check-references
         with:
-          target-folders-json: ${{ needs.scan-files.outputs.target_folders }}
+          target-folders-json: ${{ needs.build-folder.outputs.target_folders }}
 
-  sync-overleaf-dry-run:
-    name: Sync Overleaf (Dry Run)
+  sync-overleaf:
+    name: Sync Overleaf
     needs: [check-references]
-    if: needs.check-references.result == 'success' && inputs.run_sync_overleaf_dry_run
+    if: >-
+      needs.check-references.result == 'success' &&
+      inputs.run_sync_overleaf &&
+      (inputs.overleaf_dry_run || github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -135,13 +163,20 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Stage Overleaf bundle (dry-run)
+      - name: Sync sample project to Overleaf
         uses: ./actions/sync-overleaf
         with:
           project-name: ${{ inputs.sample_project }}
           source-folder: samples/${{ inputs.sample_project }}
           shared-latex-dir: samples/shared/latex
-          allowed-branch: ${{ github.ref_name }}
+          allowed-branch: ${{ inputs.overleaf_dry_run && github.ref_name || 'main' }}
           current-branch: ${{ github.ref_name }}
           source-sha: ${{ github.sha }}
-          dry-run: true
+          overleaf-git-token: ${{ secrets.OVERLEAF_GIT_TOKEN }}
+          overleaf-project-id: ${{ secrets.OVERLEAF_PROJECT_ID_SAMPLE }}
+          dry-run: ${{ inputs.overleaf_dry_run }}
+
+      - name: Clean Overleaf staging workspace
+        if: always()
+        run: |
+          rm -rf .ci-overleaf-repo
