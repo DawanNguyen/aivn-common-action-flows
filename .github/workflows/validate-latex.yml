@@ -62,8 +62,8 @@ jobs:
       - name: Resolve workflow metadata
         id: meta
         env:
-          CHECKOUT_REF: ${{ github.event_name == 'pull_request' && github.event.pull_request.merge_commit_sha || github.sha }}
-          BRANCH_NAME: ${{ github.event.pull_request.base.ref || github.ref_name }}
+          CHECKOUT_REF: ${{ github.sha }}
+          BRANCH_NAME: ${{ github.head_ref || github.ref_name }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
         run: |
           {
@@ -92,7 +92,7 @@ jobs:
           before: ${{ github.event.before }}
           after: ${{ github.sha }}
           base-sha: ${{ github.event.pull_request.base.sha }}
-          head-sha: ${{ steps.meta.outputs.checkout_ref }}
+          head-sha: ${{ github.event.pull_request.head.sha || github.sha }}
           default-branch: ${{ steps.meta.outputs.default_branch }}
           manual-folder: ${{ inputs.build_folder }}
           manual-tex-files: ${{ inputs.target_tex_files }}

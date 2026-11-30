@@ -238,3 +238,7 @@ __marimo__/
 .augment/
 .amazonq/
 .aider*
+
+# Local GitHub repository ruleset JSON files (import via GitHub UI; never commit)
+github-rulesets/
+github-ruleset*.json

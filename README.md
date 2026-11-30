@@ -42,6 +42,7 @@ Consumer repositories reference these flows via `uses: DawanNguyen/aivn-common-a
 │   ├── pull_request_template.md          # Standard PR description & checklist
 │   └── workflows/
 │       ├── ci.yml                        # Self-test workflow (YAML & unit tests)
+│       ├── test-samples.yml              # Manual smoke test against samples/
 │       ├── validate-latex.yml            # Reusable LaTeX & reference validation flow
 │       └── sync-overleaf.yml             # Reusable main-only Overleaf sync flow
 ├── actions/
@@ -49,6 +50,11 @@ Consumer repositories reference these flows via `uses: DawanNguyen/aivn-common-a
 │   ├── build-latex/                      # Standalone/folder LaTeX check & cleanup
 │   ├── check-references/                 # BibTeX DOI/URL presence & reachability check
 │   └── sync-overleaf/                    # Overleaf bundler & fast-forward Git sync
+├── samples/
+│   ├── README.md                         # Sample fixture usage guide
+│   ├── latex-valid/                      # Passing LaTeX + BibTeX sample project
+│   ├── latex-invalid-refs/               # Failing Check References fixture
+│   └── shared/latex/                     # Sample shared .sty package
 ├── templates/
 │   ├── caller-validate-latex.yml         # Caller stub for validate-latex
 │   ├── caller-sync-overleaf.yml          # Caller stub for sync-overleaf
@@ -58,6 +64,7 @@ Consumer repositories reference these flows via `uses: DawanNguyen/aivn-common-a
 │   ├── test_build_latex.py
 │   ├── test_check_references.py
 │   ├── test_sync_overleaf.py
+│   ├── test_samples.py
 │   └── test_workflows.py
 └── docs/
     ├── validate-latex.md                 # Step-by-step reuse guide for validate-latex

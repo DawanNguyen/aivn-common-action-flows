@@ -89,9 +89,9 @@ def resolve_diff_range(
 
     if event_name == "pull_request":
         if commit_exists(base_sha, repo_root):
-            return base_sha, target, f"merged PR diff ({base_sha[:8]}..{target[:8]})"
+            return base_sha, target, f"PR diff ({base_sha[:8]}...{target[:8]})"
         if commit_exists(f"{target}~1", repo_root):
-            return f"{target}~1", target, f"merged PR parent diff ({target[:8]}~1..{target[:8]})"
+            return f"{target}~1", target, f"PR parent diff ({target[:8]}~1..{target[:8]})"
         return None, target, f"single commit fallback ({target[:8]})"
 
     if event_name == "push":
@@ -116,7 +116,11 @@ def resolve_diff_range(
 
 
 def get_changed_files(
-    repo_root: Path, base: str | None, target: str | None, diff_filter: str = "ACMRD"
+    repo_root: Path,
+    base: str | None,
+    target: str | None,
+    diff_filter: str = "ACMRD",
+    three_dot: bool = False,
 ) -> list[str]:
     if target is None:
         return []
@@ -126,7 +130,8 @@ def get_changed_files(
             cwd=repo_root,
         )
     else:
-        res = run_git(["diff", "--name-only", f"--diff-filter={diff_filter}", f"{base}..{target}"], cwd=repo_root)
+        sep = "..." if three_dot else ".."
+        res = run_git(["diff", "--name-only", f"--diff-filter={diff_filter}", f"{base}{sep}{target}"], cwd=repo_root)
     return [line.strip() for line in res.stdout.splitlines() if line.strip()]
 
 
@@ -330,8 +335,11 @@ def main() -> int:
             head_sha=args.head_sha,
             default_branch=args.default_branch,
         )
+        use_three_dot = args.event_name == "pull_request" and base is not None and "..." in diff_desc
         if block_ai:
-            non_deleted_files = get_changed_files(repo_root, base, target, diff_filter="ACMR")
+            non_deleted_files = get_changed_files(
+                repo_root, base, target, diff_filter="ACMR", three_dot=use_three_dot
+            )
             ai_violations = find_forbidden_ai_paths(non_deleted_files)
             if ai_violations:
                 msg_lines = [
@@ -352,7 +360,7 @@ def main() -> int:
                         fh.write(msg)
                 return 1
 
-        changed_files = get_changed_files(repo_root, base, target, diff_filter="ACMRD")
+        changed_files = get_changed_files(repo_root, base, target, diff_filter="ACMRD", three_dot=use_three_dot)
         changed_tex_files, target_folders, reasons = evaluate_changes(repo_root, changed_files)
 
     should_build = bool(target_folders)

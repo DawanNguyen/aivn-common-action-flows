@@ -28,7 +28,8 @@ Create `.github/workflows/validate-latex.yml` in your repository (based on [temp
 name: validate-latex
 
 on:
-  push:
+  pull_request:
+    types: [opened, synchronize, reopened]
   workflow_dispatch:
     inputs:
       project_name:
@@ -47,8 +48,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: validate-latex-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: validate-latex-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   validate-latex:
@@ -85,9 +86,9 @@ Append [templates/gitignore-ai-folders.txt](../templates/gitignore-ai-folders.tx
 
 ## How to Run
 
-### Automatic Run (on `push` to any branch)
-1. Push commits to any branch.
-2. **Scan Files** inspects the git diff:
+### Automatic Run (on Pull Requests)
+1. Open a Pull Request (or push new commits to an open PR — `opened`, `synchronize`, `reopened`). Older in-progress runs for the same PR are cancelled automatically.
+2. **Scan Files** inspects the PR diff (`base...head`):
    - Fails immediately if personal AI folders are added or modified (when `block_ai_folders: true`).
    - Proceeds only if a `.tex` file changed OR a file inside an immediate `.tex` folder (depth 1, ignoring subfolders) changed. Otherwise stops cleanly.
 3. **Build Standalone** compiles any directly updated `.tex` file one by one (auto-wrapping chapter fragments with their parent `main*.tex` preamble). Skipped if no `.tex` file was directly modified.

@@ -44,10 +44,15 @@ class TestWorkflowAndActionYaml(unittest.TestCase):
         )
 
         caller = yaml.safe_load((REPO_ROOT / "templates" / "caller-validate-latex.yml").read_text(encoding="utf-8"))
-        self.assertIn("push", caller[True])
+        self.assertNotIn("push", caller[True])
+        self.assertEqual(caller[True]["pull_request"]["types"], ["opened", "synchronize", "reopened"])
         self.assertIn("project_name", caller[True]["workflow_dispatch"]["inputs"])
         self.assertIn("workflow_dispatch", caller["jobs"]["validate-latex"]["with"]["build_folder"])
         self.assertIn("validate-latex.yml@v1", caller["jobs"]["validate-latex"]["uses"])
+
+        ci_wf = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+        self.assertEqual(ci_wf[True]["pull_request"]["types"], ["opened", "synchronize", "reopened"])
+        self.assertEqual(ci_wf[True]["push"]["branches"], ["main"])
 
     def test_reusable_sync_overleaf_dag_and_template(self):
         wf = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "sync-overleaf.yml").read_text(encoding="utf-8"))
