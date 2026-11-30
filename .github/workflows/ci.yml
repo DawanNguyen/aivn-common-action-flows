@@ -5,6 +5,7 @@ on:
     types: [opened, synchronize, reopened]
   push:
     branches: [main]
+  workflow_call:
 
 permissions:
   contents: read
@@ -141,24 +142,3 @@ jobs:
         uses: ./actions/check-references
         with:
           target-folders-json: ${{ needs.sample-build-folder.outputs.target_folders }}
-
-  sample-sync-overleaf-dry-run:
-    name: Sample - Sync Overleaf (Dry Run)
-    needs: [sample-check-references]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
-        with:
-          fetch-depth: 1
-
-      - name: Stage Overleaf bundle for sample project (dry-run)
-        uses: ./actions/sync-overleaf
-        with:
-          project-name: latex-valid
-          source-folder: samples/latex-valid
-          shared-latex-dir: samples/shared/latex
-          allowed-branch: ${{ github.head_ref || github.ref_name }}
-          current-branch: ${{ github.head_ref || github.ref_name }}
-          source-sha: ${{ github.sha }}
-          dry-run: true

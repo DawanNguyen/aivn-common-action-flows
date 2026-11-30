@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       sample_project:
-        description: "Sample fixture to run against all local composite actions"
+        description: "Sample fixture to validate against local composite actions"
         required: true
         default: "latex-valid"
         type: choice
@@ -13,16 +13,6 @@ on:
           - latex-invalid-refs
       run_standalone:
         description: "Also test Build Standalone on section-intro.tex (when available)"
-        required: false
-        default: true
-        type: boolean
-      run_sync_overleaf:
-        description: "Run Sync Overleaf after Check References passes"
-        required: false
-        default: true
-        type: boolean
-      overleaf_dry_run:
-        description: "Dry-run mode (true = stage only; false = live push to Overleaf on main using OVERLEAF_GIT_TOKEN & OVERLEAF_PROJECT_ID_SAMPLE)"
         required: false
         default: true
         type: boolean
@@ -148,35 +138,3 @@ jobs:
         uses: ./actions/check-references
         with:
           target-folders-json: ${{ needs.build-folder.outputs.target_folders }}
-
-  sync-overleaf:
-    name: Sync Overleaf
-    needs: [check-references]
-    if: >-
-      needs.check-references.result == 'success' &&
-      inputs.run_sync_overleaf &&
-      (inputs.overleaf_dry_run || github.ref == 'refs/heads/main')
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
-        with:
-          fetch-depth: 1
-
-      - name: Sync sample project to Overleaf
-        uses: ./actions/sync-overleaf
-        with:
-          project-name: ${{ inputs.sample_project }}
-          source-folder: samples/${{ inputs.sample_project }}
-          shared-latex-dir: samples/shared/latex
-          allowed-branch: ${{ inputs.overleaf_dry_run && github.ref_name || 'main' }}
-          current-branch: ${{ github.ref_name }}
-          source-sha: ${{ github.sha }}
-          overleaf-git-token: ${{ secrets.OVERLEAF_GIT_TOKEN }}
-          overleaf-project-id: ${{ secrets.OVERLEAF_PROJECT_ID_SAMPLE }}
-          dry-run: ${{ inputs.overleaf_dry_run }}
-
-      - name: Clean Overleaf staging workspace
-        if: always()
-        run: |
-          rm -rf .ci-overleaf-repo

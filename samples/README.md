@@ -4,8 +4,8 @@ Minimal LaTeX sample projects used to test all workflows and composite actions i
 
 | Sample | Purpose | Expected Result |
 | :--- | :--- | :--- |
-| `samples/latex-valid/` | Clean multi-file LaTeX project (`main.tex` + `section-intro.tex` + `references.bib` + `.latexmkrc`) using `samples/shared/latex/sample_style.sty`. | **PASS** across `Scan Files`, `Build Standalone`, `Build Whole Folder`, `Check References`, and `Sync Overleaf`. |
-| `samples/latex-invalid-refs/` | Compilable LaTeX project whose `references.bib` intentionally includes an entry missing `doi`/`url` and an inaccessible DOI/URL. | Builds cleanly, then **FAIL** at `Check References` (and skips `Sync Overleaf`). |
+| `samples/latex-valid/` | Clean multi-file LaTeX project (`main.tex` + `section-intro.tex` + `references.bib` + `.latexmkrc`) using `samples/shared/latex/sample_style.sty`. | **PASS** across `CI` (`Scan Files`, `Build Standalone`, `Build Whole Folder`, `Check References`) and `Test Sync Overleaf`. |
+| `samples/latex-invalid-refs/` | Compilable LaTeX project whose `references.bib` intentionally includes an entry missing `doi`/`url` and an inaccessible DOI/URL. | Builds cleanly, then **FAIL** at `Check References`. |
 | `samples/shared/latex/` | Minimal shared `.sty` file used to verify `TEXINPUTS` resolution and Overleaf `shared/latex/` bundling. | Loaded via `.latexmkrc` locally and bundled into `shared/latex/` for Overleaf. |
 
 ## Running Sample Tests
@@ -15,13 +15,16 @@ Minimal LaTeX sample projects used to test all workflows and composite actions i
 python -m unittest discover -s tests -v
 ```
 
-### 2. GitHub Actions Dry-Run Smoke Test (Any Branch)
-Open **Actions → Test Samples → Run workflow**, choose `latex-valid` or `latex-invalid-refs`, keep `overleaf_dry_run: true`, and click **Run workflow**.
+### 2. Validate Samples (`Test Samples` Workflow, Any Branch)
+Open **Actions → Test Samples → Run workflow**, choose `latex-valid` or `latex-invalid-refs`, and click **Run workflow**.
 
-### 3. Live Overleaf Sync Test (`main` Branch Only)
+### 3. Sync Sample to Overleaf (`Test Sync Overleaf` Workflow)
 1. Create a blank test project on Overleaf and copy its 24-character Project ID from `https://www.overleaf.com/project/<OVERLEAF_PROJECT_ID>`.
 2. Add two secrets in **Settings → Secrets and variables → Actions**:
    - `OVERLEAF_GIT_TOKEN` (from Overleaf **Account Settings → Git Integration**)
    - `OVERLEAF_PROJECT_ID_SAMPLE` (the 24-character test project ID)
-3. Open **Actions → Test Samples → Run workflow**, select **`Branch: main`**, set `sample_project: latex-valid`, set `overleaf_dry_run: false`, and click **Run workflow**.
+3. Open **Actions → Test Sync Overleaf → Run workflow**:
+   - **Step 1 (`Run CI`):** Runs the full `CI` workflow first.
+   - **Step 2 (`Sync to Overleaf Project`):** Runs only after `CI` passes.
+   - Use `dry_run: true` to test staging on any branch, or select **`Branch: main`** with `dry_run: false` for a live push to Overleaf.
 4. Open the test Overleaf project and click **Recompile** to verify `main.tex`, `section-intro.tex`, `references.bib`, `shared/latex/sample_style.sty`, and generated `latexmkrc` compile cleanly.

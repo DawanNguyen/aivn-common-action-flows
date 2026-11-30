@@ -42,8 +42,9 @@ Consumer repositories reference these flows via `uses: DawanNguyen/aivn-common-a
 │   ├── CODEOWNERS                        # Default PR code owner (@DawanNguyen)
 │   ├── pull_request_template.md          # Standard PR description & checklist
 │   └── workflows/
-│       ├── ci.yml                        # Self-test workflow (YAML & unit tests)
-│       ├── test-samples.yml              # Manual smoke test against samples/
+│       ├── ci.yml                        # Self-test workflow (unit tests + sample validation)
+│       ├── test-samples.yml              # Manual sample validation workflow
+│       ├── test-sync-overleaf.yml        # Manual CI -> Overleaf sync test workflow
 │       ├── validate-latex.yml            # Reusable LaTeX & reference validation flow
 │       └── sync-overleaf.yml             # Reusable main-only Overleaf sync flow
 ├── actions/

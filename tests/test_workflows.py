@@ -53,6 +53,24 @@ class TestWorkflowAndActionYaml(unittest.TestCase):
         ci_wf = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
         self.assertEqual(ci_wf[True]["pull_request"]["types"], ["opened", "synchronize", "reopened"])
         self.assertEqual(ci_wf[True]["push"]["branches"], ["main"])
+        self.assertIn("workflow_call", ci_wf[True])
+        self.assertEqual(
+            list(ci_wf["jobs"].keys()),
+            [
+                "validate-and-test",
+                "sample-scan-files",
+                "sample-build-standalone",
+                "sample-build-folder",
+                "sample-check-references",
+            ],
+        )
+
+        test_sync = yaml.safe_load(
+            (REPO_ROOT / ".github" / "workflows" / "test-sync-overleaf.yml").read_text(encoding="utf-8")
+        )
+        self.assertEqual(list(test_sync["jobs"].keys()), ["run-ci", "sync-to-project"])
+        self.assertEqual(test_sync["jobs"]["run-ci"]["uses"], "./.github/workflows/ci.yml")
+        self.assertEqual(test_sync["jobs"]["sync-to-project"]["needs"], ["run-ci"])
 
     def test_reusable_sync_overleaf_dag_and_template(self):
         wf = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "sync-overleaf.yml").read_text(encoding="utf-8"))
