@@ -20,7 +20,7 @@ Consumer repositories reference these flows via `uses: DawanNguyen/aivn-common-a
 | :--- | :--- | :--- | :--- | :--- |
 | **Validate LaTeX** | `.github/workflows/validate-latex.yml` | Read-only check on **any branch**: scans modified files (or a chosen project on manual run), builds standalone + whole folder with strict warning checks, and verifies every `.bib` reference has an accessible DOI/URL. | [docs/validate-latex.md](docs/validate-latex.md) | [templates/caller-validate-latex.yml](templates/caller-validate-latex.yml) |
 | **Sync Overleaf** | `.github/workflows/sync-overleaf.yml` | **`main`-branch only** deployment: runs `validate-latex` first, then bundles and syncs the selected project (plus `shared/latex/`) to Overleaf using secrets. | [docs/sync-overleaf.md](docs/sync-overleaf.md) | [templates/caller-sync-overleaf.yml](templates/caller-sync-overleaf.yml) |
-| **Delete Merged Branch** | `.github/workflows/delete-merged-branch.yml` | Automatically deletes a PR's dev branch after merge into `main`, with guards for fork PRs, unmerged PRs, and protected branches. | [docs/delete-merged-branch.md](docs/delete-merged-branch.md) | [templates/caller-delete-merged-branch.yml](templates/caller-delete-merged-branch.yml) |
+| **Cleanup Merged Branch** | `.github/workflows/cleanup-merged-branch.yml` | Automatically deletes a PR's dev branch after merge into `main`, with guards for fork PRs, unmerged PRs, and protected branches. | [docs/cleanup-merged-branch.md](docs/cleanup-merged-branch.md) | [templates/caller-cleanup-merged-branch.yml](templates/caller-cleanup-merged-branch.yml) |
 
 ## Composite Actions
 
@@ -45,12 +45,12 @@ Consumer repositories reference these flows via `uses: DawanNguyen/aivn-common-a
 │   ├── pull_request_template.md          # Standard PR description & checklist
 │   └── workflows/
 │       ├── ci.yml                        # Self-test workflow (unit tests + sample validation)
-│       ├── cleanup-merged-branch.yml     # Auto-deletes merged dev branches in this repo
+│       ├── auto-cleanup-merged-branch.yml # Auto-deletes merged dev branches in this repo
 │       ├── test-samples.yml              # Manual sample validation workflow
 │       ├── test-sync-overleaf.yml        # Manual CI -> Overleaf sync test workflow
 │       ├── validate-latex.yml            # Reusable LaTeX & reference validation flow
 │       ├── sync-overleaf.yml             # Reusable main-only Overleaf sync flow
-│       └── delete-merged-branch.yml      # Reusable post-merge dev branch cleanup flow
+│       └── cleanup-merged-branch.yml     # Reusable post-merge dev branch cleanup flow
 ├── actions/
 │   ├── detect-latex-changes/             # Change scanner, *main*.tex check & AI guard
 │   ├── build-latex/                      # Standalone/folder LaTeX check & cleanup
@@ -65,7 +65,7 @@ Consumer repositories reference these flows via `uses: DawanNguyen/aivn-common-a
 ├── templates/
 │   ├── caller-validate-latex.yml         # Caller stub for validate-latex
 │   ├── caller-sync-overleaf.yml          # Caller stub for sync-overleaf
-│   ├── caller-delete-merged-branch.yml   # Caller stub for delete-merged-branch
+│   ├── caller-cleanup-merged-branch.yml  # Caller stub for cleanup-merged-branch
 │   └── gitignore-ai-folders.txt          # Ignore snippet for personal AI folders
 ├── tests/
 │   ├── test_detect_latex_changes.py
@@ -78,7 +78,7 @@ Consumer repositories reference these flows via `uses: DawanNguyen/aivn-common-a
 └── docs/
     ├── validate-latex.md                 # Step-by-step reuse guide for validate-latex
     ├── sync-overleaf.md                  # Step-by-step reuse guide for sync-overleaf
-    ├── delete-merged-branch.md           # Step-by-step reuse guide for delete-merged-branch
+    ├── cleanup-merged-branch.md          # Step-by-step reuse guide for cleanup-merged-branch
     └── versioning.md                     # Tagging (v1 / v1.x.y) & release policy
 ```
 

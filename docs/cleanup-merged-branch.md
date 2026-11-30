@@ -1,12 +1,12 @@
-# Reuse Guide: `delete-merged-branch`
+# Reuse Guide: `cleanup-merged-branch`
 
-Reusable GitHub Actions workflow (`DawanNguyen/aivn-common-action-flows/.github/workflows/delete-merged-branch.yml@v1`) that automatically deletes a pull request's dev branch right after the PR is merged into `main`.
+Reusable GitHub Actions workflow (`DawanNguyen/aivn-common-action-flows/.github/workflows/cleanup-merged-branch.yml@v1`) that automatically deletes a pull request's dev branch right after the PR is merged into `main`.
 
 ## Workflow Graph
 
 ```mermaid
 flowchart LR
-    M["PR Merged into main"] -->|"same-repo & non-protected"| D["delete-merged-branch"]
+    M["PR Merged into main"] -->|"same-repo & non-protected"| D["cleanup-merged-branch"]
 ```
 
 ### Built-in Safety Guards
@@ -21,10 +21,10 @@ flowchart LR
 
 ## Step-by-Step Setup in Your Repository
 
-1. Create `.github/workflows/delete-merged-branch.yml` in your repository (based on [templates/caller-delete-merged-branch.yml](../templates/caller-delete-merged-branch.yml)):
+1. Create `.github/workflows/cleanup-merged-branch.yml` in your repository (based on [templates/caller-cleanup-merged-branch.yml](../templates/caller-cleanup-merged-branch.yml)):
 
 ```yaml
-name: delete-merged-branch
+name: cleanup-merged-branch
 
 on:
   pull_request:
@@ -35,11 +35,11 @@ permissions:
   contents: write
 
 jobs:
-  delete-merged-branch:
+  cleanup-merged-branch:
     if: >-
       github.event.pull_request.merged == true &&
       github.event.pull_request.head.repo.full_name == github.repository
-    uses: DawanNguyen/aivn-common-action-flows/.github/workflows/delete-merged-branch.yml@v1
+    uses: DawanNguyen/aivn-common-action-flows/.github/workflows/cleanup-merged-branch.yml@v1
     with:
       target_base_branch: main
       protected_branches: main,master,develop,release/*
