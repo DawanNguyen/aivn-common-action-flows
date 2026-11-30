@@ -24,9 +24,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Node 1: Run all CI checks (unit tests + scan + standalone + folder + check references) in one node
-  run-ci:
-    name: run-ci
+  # Node 1: Run all CI checks (unit tests + scan + folder build + check references) in one node
+  run-ci-jobs:
+    name: run-ci-jobs
     if: inputs.dry_run || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     container:
@@ -67,15 +67,6 @@ jobs:
         with:
           event-name: workflow_dispatch
           manual-folder: samples/${{ inputs.sample_project }}
-          manual-tex-files: samples/${{ inputs.sample_project }}/section-intro.tex
-
-      - name: Build standalone sample fragment
-        if: steps.detect.outputs.changed_tex_files != '[]'
-        uses: ./actions/build-latex
-        with:
-          mode: step2
-          changed-tex-json: ${{ steps.detect.outputs.changed_tex_files }}
-          strict-warnings: true
 
       - name: Build whole sample folder
         uses: ./actions/build-latex
@@ -106,10 +97,10 @@ jobs:
         with:
           mode: cleanup
 
-  # Node 2: Sync verified sample project to Overleaf (runs only after run-ci succeeds)
+  # Node 2: Sync verified sample project to Overleaf (runs only after run-ci-jobs succeeds)
   sync-to-project:
     name: sync-to-project
-    needs: [run-ci]
+    needs: [run-ci-jobs]
     if: inputs.dry_run || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:

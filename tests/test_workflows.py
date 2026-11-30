@@ -67,10 +67,13 @@ class TestWorkflowAndActionYaml(unittest.TestCase):
         test_sync = yaml.safe_load(
             (REPO_ROOT / ".github" / "workflows" / "test-sync-overleaf.yml").read_text(encoding="utf-8")
         )
-        self.assertEqual(list(test_sync["jobs"].keys()), ["run-ci", "sync-to-project"])
-        self.assertEqual([j["name"] for j in test_sync["jobs"].values()], ["run-ci", "sync-to-project"])
-        self.assertIn("steps", test_sync["jobs"]["run-ci"])
-        self.assertEqual(test_sync["jobs"]["sync-to-project"]["needs"], ["run-ci"])
+        self.assertEqual(list(test_sync["jobs"].keys()), ["run-ci-jobs", "sync-to-project"])
+        self.assertEqual([j["name"] for j in test_sync["jobs"].values()], ["run-ci-jobs", "sync-to-project"])
+        self.assertIn("steps", test_sync["jobs"]["run-ci-jobs"])
+        self.assertFalse(
+            any(step.get("with", {}).get("mode") == "step2" for step in test_sync["jobs"]["run-ci-jobs"]["steps"])
+        )
+        self.assertEqual(test_sync["jobs"]["sync-to-project"]["needs"], ["run-ci-jobs"])
 
     def test_reusable_sync_overleaf_dag_and_template(self):
         wf = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "sync-overleaf.yml").read_text(encoding="utf-8"))
@@ -80,6 +83,9 @@ class TestWorkflowAndActionYaml(unittest.TestCase):
         self.assertEqual([j["name"] for j in jobs.values()], ["validate-latex", "sync-to-overleaf"])
         self.assertIn("refs/heads/", jobs["validate-latex"]["if"])
         self.assertIn("steps", jobs["validate-latex"])
+        self.assertFalse(
+            any(step.get("with", {}).get("mode") == "step2" for step in jobs["validate-latex"]["steps"])
+        )
         self.assertEqual(jobs["sync-to-overleaf"]["needs"], ["validate-latex"])
         self.assertIn("refs/heads/", jobs["sync-to-overleaf"]["if"])
 
