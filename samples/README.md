@@ -24,7 +24,7 @@ Open **Actions → Test Samples → Run workflow**, choose `latex-valid` or `lat
    - `OVERLEAF_GIT_TOKEN` (from Overleaf **Account Settings → Git Integration**)
    - `OVERLEAF_PROJECT_ID_SAMPLE` (the 24-character test project ID)
 3. Open **Actions → Test Sync Overleaf → Run workflow**:
-   - **Step 1 (`Run CI`):** Runs the full `CI` workflow first.
-   - **Step 2 (`Sync to Overleaf Project`):** Runs only after `CI` passes.
+   - **Node 1 (`run-ci`):** Runs all CI checks (unit tests, scan, standalone build, folder build, reference check) inside a single node.
+   - **Node 2 (`sync-to-project`):** Runs only after `run-ci` passes.
    - Use `dry_run: true` to test staging on any branch, or select **`Branch: main`** with `dry_run: false` for a live push to Overleaf.
 4. Open the test Overleaf project and click **Recompile** to verify `main.tex`, `section-intro.tex`, `references.bib`, `shared/latex/sample_style.sty`, and generated `latexmkrc` compile cleanly.
