@@ -54,21 +54,21 @@ class TestWorkflowAndActionYaml(unittest.TestCase):
         self.assertEqual(ci_wf[True]["pull_request"]["types"], ["opened", "synchronize", "reopened"])
         self.assertEqual(ci_wf[True]["push"]["branches"], ["main"])
         self.assertIn("workflow_call", ci_wf[True])
-        self.assertEqual(
-            list(ci_wf["jobs"].keys()),
-            [
-                "validate-and-test",
-                "sample-scan-files",
-                "sample-build-standalone",
-                "sample-build-folder",
-                "sample-check-references",
-            ],
-        )
+        expected_ci_jobs = [
+            "run-unit-tests",
+            "scan-files",
+            "build-standalone",
+            "build-folder",
+            "check-references",
+        ]
+        self.assertEqual(list(ci_wf["jobs"].keys()), expected_ci_jobs)
+        self.assertEqual([j["name"] for j in ci_wf["jobs"].values()], expected_ci_jobs)
 
         test_sync = yaml.safe_load(
             (REPO_ROOT / ".github" / "workflows" / "test-sync-overleaf.yml").read_text(encoding="utf-8")
         )
         self.assertEqual(list(test_sync["jobs"].keys()), ["run-ci", "sync-to-project"])
+        self.assertEqual([j["name"] for j in test_sync["jobs"].values()], ["run-ci", "sync-to-project"])
         self.assertEqual(test_sync["jobs"]["run-ci"]["uses"], "./.github/workflows/ci.yml")
         self.assertEqual(test_sync["jobs"]["sync-to-project"]["needs"], ["run-ci"])
 
@@ -77,6 +77,7 @@ class TestWorkflowAndActionYaml(unittest.TestCase):
         self.assertIn("workflow_call", wf[True])
         jobs = wf["jobs"]
         self.assertEqual(list(jobs.keys()), ["validate-latex", "sync-to-overleaf"])
+        self.assertEqual([j["name"] for j in jobs.values()], ["validate-latex", "sync-to-overleaf"])
         self.assertIn("refs/heads/", jobs["validate-latex"]["if"])
         self.assertEqual(jobs["sync-to-overleaf"]["needs"], ["validate-latex"])
         self.assertIn("refs/heads/", jobs["sync-to-overleaf"]["if"])

@@ -15,8 +15,8 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  validate-and-test:
-    name: Validate Workflows & Run Unit Tests
+  run-unit-tests:
+    name: run-unit-tests
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -32,9 +32,9 @@ jobs:
             .ci-venv/bin/python -B -m unittest discover -s tests -v
           fi
 
-  sample-scan-files:
-    name: Sample - Scan Files
-    needs: [validate-and-test]
+  scan-files:
+    name: scan-files
+    needs: [run-unit-tests]
     runs-on: ubuntu-latest
     outputs:
       should_build: ${{ steps.detect.outputs.should_build }}
@@ -54,14 +54,14 @@ jobs:
           manual-folder: samples/latex-valid
           manual-tex-files: samples/latex-valid/section-intro.tex
 
-  sample-build-standalone:
-    name: Sample - Build Standalone
-    needs: [sample-scan-files]
+  build-standalone:
+    name: build-standalone
+    needs: [scan-files]
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/xu-cheng/texlive-full:latest
     outputs:
-      target_folders: ${{ needs.sample-scan-files.outputs.target_folders }}
+      target_folders: ${{ needs.scan-files.outputs.target_folders }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
@@ -72,7 +72,7 @@ jobs:
         uses: ./actions/build-latex
         with:
           mode: step2
-          changed-tex-json: ${{ needs.sample-scan-files.outputs.changed_tex_files }}
+          changed-tex-json: ${{ needs.scan-files.outputs.changed_tex_files }}
           strict-warnings: true
 
       - name: Upload standalone failure logs (if any)
@@ -90,14 +90,14 @@ jobs:
         with:
           mode: cleanup
 
-  sample-build-folder:
-    name: Sample - Build Whole Folder
-    needs: [sample-build-standalone]
+  build-folder:
+    name: build-folder
+    needs: [build-standalone]
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/xu-cheng/texlive-full:latest
     outputs:
-      target_folders: ${{ needs.sample-build-standalone.outputs.target_folders }}
+      target_folders: ${{ needs.build-standalone.outputs.target_folders }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
@@ -108,7 +108,7 @@ jobs:
         uses: ./actions/build-latex
         with:
           mode: step3
-          target-folders-json: ${{ needs.sample-build-standalone.outputs.target_folders }}
+          target-folders-json: ${{ needs.build-standalone.outputs.target_folders }}
           branch-name: ${{ github.head_ref || github.ref_name }}
           export-root: build
           strict-warnings: true
@@ -128,9 +128,9 @@ jobs:
         with:
           mode: cleanup
 
-  sample-check-references:
-    name: Sample - Check References
-    needs: [sample-build-folder]
+  check-references:
+    name: check-references
+    needs: [build-folder]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -141,4 +141,4 @@ jobs:
       - name: Run BibTeX DOI/URL check on sample references
         uses: ./actions/check-references
         with:
-          target-folders-json: ${{ needs.sample-build-folder.outputs.target_folders }}
+          target-folders-json: ${{ needs.build-folder.outputs.target_folders }}

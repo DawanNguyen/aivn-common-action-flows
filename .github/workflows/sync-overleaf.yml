@@ -57,7 +57,7 @@ permissions:
 jobs:
   # Step 1: Run reusable validate-latex workflow (only runs on allowed_branch, default main)
   validate-latex:
-    name: Validate LaTeX
+    name: validate-latex
     if: github.ref == format('refs/heads/{0}', inputs.allowed_branch)
     uses: DawanNguyen/aivn-common-action-flows/.github/workflows/validate-latex.yml@v1
     with:
@@ -70,7 +70,7 @@ jobs:
 
   # Step 2: Sync verified project to Overleaf (runs only on allowed_branch AND after Step 1 succeeds)
   sync-to-overleaf:
-    name: Sync to Overleaf
+    name: sync-to-overleaf
     needs: [validate-latex]
     if: github.ref == format('refs/heads/{0}', inputs.allowed_branch)
     runs-on: ubuntu-latest

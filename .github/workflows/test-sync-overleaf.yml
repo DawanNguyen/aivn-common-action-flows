@@ -26,13 +26,13 @@ concurrency:
 jobs:
   # Step 1: Run the full CI flow first (unit tests + sample LaTeX build + reference checks)
   run-ci:
-    name: Run CI
+    name: run-ci
     if: inputs.dry_run || github.ref == 'refs/heads/main'
     uses: ./.github/workflows/ci.yml
 
   # Step 2: Sync verified sample project to Overleaf (runs only after CI succeeds)
   sync-to-project:
-    name: Sync to Overleaf Project
+    name: sync-to-project
     needs: [run-ci]
     if: inputs.dry_run || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
