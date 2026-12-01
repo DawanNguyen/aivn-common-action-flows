@@ -156,6 +156,51 @@ class TestWorkflowAndActionYaml(unittest.TestCase):
         self.assertEqual(caller["permissions"], {"contents": "write"})
         self.assertIn("cleanup-merged-branch.yml@v1", caller["jobs"]["cleanup-merged-branch"]["uses"])
 
+    def test_reusable_publish_pdf_dag_and_template(self):
+        wf = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "publish-pdf.yml").read_text(encoding="utf-8"))
+        self.assertIn("workflow_call", wf[True])
+        wc_inputs = wf[True]["workflow_call"]["inputs"]
+        self.assertEqual(wc_inputs["target_branch"]["default"], "page")
+        self.assertEqual(wc_inputs["export_root"]["default"], "build")
+        self.assertEqual(wc_inputs["export_layout"]["default"], "mirror")
+        self.assertIs(wc_inputs["generate_manifest"]["default"], True)
+        self.assertIn("PUBLISH_PDF_TOKEN", wf[True]["workflow_call"]["secrets"])
+        self.assertEqual(wf["permissions"], {"contents": "read"})
+
+        jobs = wf["jobs"]
+        expected_jobs = ["scan-files", "build-folder", "check-references", "publish-pdf"]
+        self.assertEqual(list(jobs.keys()), expected_jobs)
+        self.assertEqual([j["name"] for j in jobs.values()], expected_jobs)
+        dag = {k: v.get("needs", []) for k, v in jobs.items()}
+        self.assertEqual(
+            dag,
+            {
+                "scan-files": [],
+                "build-folder": ["scan-files"],
+                "check-references": ["build-folder"],
+                "publish-pdf": ["scan-files", "build-folder", "check-references"],
+            },
+        )
+        self.assertEqual(jobs["publish-pdf"]["permissions"], {"contents": "write"})
+        self.assertFalse(
+            any(
+                step.get("with", {}).get("mode") == "step2"
+                for job in jobs.values()
+                for step in job.get("steps", [])
+            )
+        )
+
+        caller = yaml.safe_load((REPO_ROOT / "templates" / "caller-publish-pdf.yml").read_text(encoding="utf-8"))
+        self.assertEqual(caller[True]["push"]["branches"], ["master"])
+        self.assertIn("project_name", caller[True]["workflow_dispatch"]["inputs"])
+        self.assertIn("dry_run", caller[True]["workflow_dispatch"]["inputs"])
+        self.assertEqual(caller["permissions"], {"contents": "write"})
+        caller_job = caller["jobs"]["publish-pdf"]
+        self.assertIn("publish-pdf.yml@v1", caller_job["uses"])
+        self.assertEqual(caller_job["with"]["target_branch"], "page")
+        self.assertEqual(caller_job["with"]["export_layout"], "mirror")
+        self.assertEqual(caller_job["secrets"], "inherit")
+
 
 if __name__ == "__main__":
     unittest.main()

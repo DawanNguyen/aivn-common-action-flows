@@ -18,6 +18,7 @@ WRAPPER_BASENAME = "_ci_standalone_wrapper"
 WRAPPER_FILENAME = f"{WRAPPER_BASENAME}.tex"
 ARTIFACTS_DIR_NAME = ".ci-artifacts"
 EXPORT_STAGING_SUBDIR = "pdfs"
+EXPORT_LAYOUTS = ("branch", "mirror", "flat")
 
 DOC_CLASS_RE = re.compile(r"\\documentclass(?:\[[^\]]*\])?\{[^}]+\}")
 BEGIN_DOC_RE = re.compile(r"\\begin\{document\}")
@@ -55,6 +56,24 @@ def sanitize_path_token(raw: str) -> str:
     cleaned = cleaned.replace("/", "_")
     cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", cleaned)
     return cleaned.strip("_") or "root"
+
+
+def sanitize_rel_parts(raw: str) -> list[str]:
+    """Split a relative path into safe POSIX path segments (rejecting traversal)."""
+    cleaned = raw.strip().replace("\\", "/").strip("/")
+    if not cleaned or cleaned == ".":
+        return []
+    parts: list[str] = []
+    for segment in cleaned.split("/"):
+        seg = segment.strip()
+        if not seg or seg == ".":
+            continue
+        if seg == "..":
+            raise ValueError(f"Path traversal ('..') is not allowed in export path: {raw}")
+        safe_seg = re.sub(r"[^A-Za-z0-9._-]+", "_", seg).strip("_")
+        if safe_seg:
+            parts.append(safe_seg)
+    return parts
 
 
 def strip_tex_comments(text: str) -> str:
@@ -309,15 +328,30 @@ def export_built_pdf(
     branch_name: str,
     rel_folder: str,
     tex_stem: str,
+    export_layout: str = "branch",
 ) -> str:
-    """Copy a compiled PDF to <export_root>/<branch>/<folder>@<stem>.pdf and stage for upload."""
+    """Copy a compiled PDF to <export_root>/... using the chosen layout and stage for upload."""
     if not pdf_path or not pdf_path.is_file():
         return ""
-    safe_root = sanitize_path_token(export_root)
-    safe_branch = sanitize_path_token(branch_name)
-    safe_folder = sanitize_path_token(rel_folder)
-    filename = f"{safe_folder}@{tex_stem}.pdf"
-    rel_export = Path(safe_root) / safe_branch / filename
+    layout = (export_layout or "branch").strip().lower()
+    if layout not in EXPORT_LAYOUTS:
+        raise ValueError(
+            f"Unsupported export layout '{export_layout}'. Expected one of: {', '.join(EXPORT_LAYOUTS)}"
+        )
+
+    root_parts = sanitize_rel_parts(export_root) or ["build"]
+    root_rel = Path(*root_parts)
+
+    if layout == "branch":
+        safe_branch = sanitize_path_token(branch_name)
+        safe_folder = sanitize_path_token(rel_folder)
+        rel_export = root_rel / safe_branch / f"{safe_folder}@{tex_stem}.pdf"
+    elif layout == "flat":
+        safe_folder = sanitize_path_token(rel_folder)
+        rel_export = root_rel / f"{safe_folder}@{tex_stem}.pdf"
+    else:  # mirror
+        folder_parts = sanitize_rel_parts(rel_folder)
+        rel_export = root_rel.joinpath(*folder_parts, f"{tex_stem}.pdf")
 
     workspace_dest = repo_root / rel_export
     workspace_dest.parent.mkdir(parents=True, exist_ok=True)
@@ -414,6 +448,7 @@ def run_step3_folders(
     target_folders: list[str],
     branch_name: str,
     export_root: str = "build",
+    export_layout: str = "branch",
     strict_warnings: bool = True,
 ) -> list[BuildResult]:
     results: list[BuildResult] = []
@@ -447,7 +482,15 @@ def run_step3_folders(
             )
             log_copy = "" if ok else save_failure_log(repo_root, log_path, blg_path, f"folder_{rel_root}")
             output_pdf = (
-                export_built_pdf(repo_root, pdf_path, export_root, branch_name, rel_folder, root_tex.stem)
+                export_built_pdf(
+                    repo_root,
+                    pdf_path,
+                    export_root,
+                    branch_name,
+                    rel_folder,
+                    root_tex.stem,
+                    export_layout=export_layout,
+                )
                 if ok
                 else ""
             )
@@ -543,6 +586,12 @@ def main() -> int:
     p_step3.add_argument("--target-folders-json", required=True, help="JSON list of target folders")
     p_step3.add_argument("--branch-name", default="local", help="Branch name for exported PDF path")
     p_step3.add_argument("--export-root", default="build", help="Root folder name for exported PDFs")
+    p_step3.add_argument(
+        "--export-layout",
+        default="branch",
+        choices=EXPORT_LAYOUTS,
+        help="Path layout for exported PDFs (branch, mirror, or flat)",
+    )
     p_step3.add_argument("--strict-warnings", default="true", help="Fail on any warning/error")
 
     sub.add_parser("cleanup", help="Clean up build and temporary files")
@@ -565,6 +614,7 @@ def main() -> int:
             target_folders,
             branch_name=args.branch_name,
             export_root=args.export_root,
+            export_layout=args.export_layout,
             strict_warnings=parse_bool(args.strict_warnings),
         )
         append_summary("Full-Folder LaTeX Builds", results)

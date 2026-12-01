@@ -91,6 +91,68 @@ class TestBuildLatex(unittest.TestCase):
             self.assertTrue((root / expected).is_file())
             self.assertTrue((root / ".ci-artifacts" / "pdfs" / expected).is_file())
 
+    def test_export_built_pdf_mirror_and_flat_layouts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            src_pdf = root / "main.pdf"
+            src_pdf.write_bytes(b"%PDF-1.4 mirror")
+
+            mirror_rel = bm.export_built_pdf(
+                repo_root=root,
+                pdf_path=src_pdf,
+                export_root="build",
+                branch_name="master",
+                rel_folder="docs/paper",
+                tex_stem="main",
+                export_layout="mirror",
+            )
+            self.assertEqual(mirror_rel, "build/docs/paper/main.pdf")
+            self.assertTrue((root / ".ci-artifacts" / "pdfs" / mirror_rel).is_file())
+
+            root_mirror_rel = bm.export_built_pdf(
+                repo_root=root,
+                pdf_path=src_pdf,
+                export_root="build",
+                branch_name="master",
+                rel_folder=".",
+                tex_stem="main",
+                export_layout="mirror",
+            )
+            self.assertEqual(root_mirror_rel, "build/main.pdf")
+
+            flat_rel = bm.export_built_pdf(
+                repo_root=root,
+                pdf_path=src_pdf,
+                export_root="build",
+                branch_name="master",
+                rel_folder="docs/paper",
+                tex_stem="main",
+                export_layout="flat",
+            )
+            self.assertEqual(flat_rel, "build/docs_paper@main.pdf")
+
+            with self.assertRaises(ValueError):
+                bm.export_built_pdf(
+                    repo_root=root,
+                    pdf_path=src_pdf,
+                    export_root="build",
+                    branch_name="master",
+                    rel_folder="docs/paper",
+                    tex_stem="main",
+                    export_layout="unknown",
+                )
+
+            with self.assertRaises(ValueError):
+                bm.export_built_pdf(
+                    repo_root=root,
+                    pdf_path=src_pdf,
+                    export_root="build",
+                    branch_name="master",
+                    rel_folder="../escape",
+                    tex_stem="main",
+                    export_layout="mirror",
+                )
+
 
 if __name__ == "__main__":
     unittest.main()
