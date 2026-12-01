@@ -84,7 +84,6 @@ jobs:
       - name: Checkout repository (full history for git diff)
         uses: actions/checkout@v5
         with:
-          ref: ${{ steps.meta.outputs.checkout_ref }}
           fetch-depth: 0
 
       - name: Guard AI folders & scan changed .tex files/folders
@@ -118,7 +117,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v5
         with:
-          ref: ${{ needs.scan-files.outputs.checkout_ref }}
           fetch-depth: 1
 
       - name: Build whole affected folder(s)
@@ -168,7 +166,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v5
         with:
-          ref: ${{ needs.build-folder.outputs.checkout_ref }}
           fetch-depth: 1
 
       - name: Check BibTeX references (DOI & URL presence and accessibility)
