@@ -1,0 +1,235 @@
+name: Reusable Publish PDF
+
+on:
+  workflow_call:
+    inputs:
+      build_folder:
+        description: "Optional project folder to build directly (must contain a *main*.tex file); leave empty on push to scan modified folders"
+        required: false
+        default: ""
+        type: string
+      target_branch:
+        description: "Branch where compiled PDFs are saved (e.g. `page` for GitHub Pages)"
+        required: false
+        default: "page"
+        type: string
+      allowed_branch:
+        description: "Source branch allowed to publish PDFs (must be `main` or `master`)"
+        required: false
+        default: "main"
+        type: string
+      export_root:
+        description: "Root folder inside `target_branch` storing compiled PDFs and manifest"
+        required: false
+        default: "build"
+        type: string
+      export_layout:
+        description: "Exported PDF path layout inside `export_root`: `mirror` (<folder>/<stem>.pdf), `flat` (<folder>@<stem>.pdf), or `branch` (<branch>/<folder>@<stem>.pdf)"
+        required: false
+        default: "mirror"
+        type: string
+      generate_manifest:
+        description: "Maintain `<export_root>/manifest.json` indexing all PDFs in `<export_root>/` on `target_branch`"
+        required: false
+        default: true
+        type: boolean
+      strict_warnings:
+        description: "Fail validation on any remaining LaTeX or Biber warning/error"
+        required: false
+        default: true
+        type: boolean
+      block_ai_folders:
+        description: "Fail if personal AI folders (.agents/, .claude/, etc.) are added/modified"
+        required: false
+        default: true
+        type: boolean
+      check_references:
+        description: "Verify all BibTeX references have an accessible DOI or URL before publishing"
+        required: false
+        default: true
+        type: boolean
+      texlive_image:
+        description: "Docker image used for LaTeX compilation"
+        required: false
+        default: "ghcr.io/xu-cheng/texlive-full:latest"
+        type: string
+      dry_run:
+        description: "Build and stage PDFs without pushing to `target_branch`"
+        required: false
+        default: false
+        type: boolean
+    secrets:
+      PUBLISH_PDF_TOKEN:
+        description: "Optional PAT or GitHub App token if `target_branch` protection blocks the default `GITHUB_TOKEN`"
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  # Step 1: Scan changed files (or manual folder) and guard personal AI folders
+  scan-files:
+    name: scan-files
+    if: >-
+      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') &&
+      github.ref == format('refs/heads/{0}', inputs.allowed_branch)
+    runs-on: ubuntu-latest
+    outputs:
+      should_build: ${{ steps.detect.outputs.should_build }}
+      target_folders: ${{ steps.detect.outputs.target_folders }}
+      checkout_ref: ${{ steps.meta.outputs.checkout_ref }}
+      branch_name: ${{ steps.meta.outputs.branch_name }}
+    steps:
+      - name: Resolve workflow metadata
+        id: meta
+        env:
+          CHECKOUT_REF: ${{ github.sha }}
+          BRANCH_NAME: ${{ github.head_ref || github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
+          TARGET_BRANCH: ${{ inputs.target_branch }}
+        run: |
+          {
+            echo "checkout_ref=${CHECKOUT_REF}"
+            echo "branch_name=${BRANCH_NAME}"
+            echo "default_branch=${DEFAULT_BRANCH}"
+          } >> "${GITHUB_OUTPUT}"
+          {
+            echo "## Preflight"
+            echo "- **Event:** \`${GITHUB_EVENT_NAME}\`"
+            echo "- **Source branch:** \`${BRANCH_NAME}\`"
+            echo "- **Target branch:** \`${TARGET_BRANCH}\`"
+            echo "- **Commit:** \`${CHECKOUT_REF}\`"
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Checkout repository (full history for git diff)
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ steps.meta.outputs.checkout_ref }}
+          fetch-depth: 0
+
+      - name: Guard AI folders & scan changed .tex files/folders
+        id: detect
+        uses: DawanNguyen/aivn-common-action-flows/actions/detect-latex-changes@v1
+        with:
+          event-name: ${{ github.event_name }}
+          before: ${{ github.event.before }}
+          after: ${{ github.sha }}
+          base-sha: ${{ github.event.pull_request.base.sha }}
+          head-sha: ${{ github.event.pull_request.head.sha || github.sha }}
+          default-branch: ${{ steps.meta.outputs.default_branch }}
+          manual-folder: ${{ inputs.build_folder }}
+          block-ai-folders: ${{ inputs.block_ai_folders }}
+
+  # Step 2: Build affected LaTeX folder(s) and upload compiled PDFs for publishing
+  build-folder:
+    name: build-folder
+    needs: [scan-files]
+    if: needs.scan-files.outputs.should_build == 'true'
+    runs-on: ubuntu-latest
+    container:
+      image: ${{ inputs.texlive_image }}
+    outputs:
+      target_folders: ${{ needs.scan-files.outputs.target_folders }}
+      checkout_ref: ${{ needs.scan-files.outputs.checkout_ref }}
+      branch_name: ${{ needs.scan-files.outputs.branch_name }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.scan-files.outputs.checkout_ref }}
+          fetch-depth: 1
+
+      - name: Build whole affected folder(s)
+        uses: DawanNguyen/aivn-common-action-flows/actions/build-latex@v1
+        with:
+          mode: step3
+          target-folders-json: ${{ needs.scan-files.outputs.target_folders }}
+          branch-name: ${{ needs.scan-files.outputs.branch_name }}
+          export-root: ${{ inputs.export_root }}
+          export-layout: ${{ inputs.export_layout }}
+          strict-warnings: ${{ inputs.strict_warnings }}
+
+      - name: Upload built PDFs for publish job
+        if: success()
+        uses: actions/upload-artifact@v6
+        with:
+          name: latex-built-pdfs
+          path: .ci-artifacts/pdfs/
+          if-no-files-found: ignore
+          retention-days: 1
+
+      - name: Upload folder failure logs (if any)
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: latex-folder-failure-logs
+          path: .ci-artifacts/logs/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Clean folder workspace
+        if: always()
+        uses: DawanNguyen/aivn-common-action-flows/actions/build-latex@v1
+        with:
+          mode: cleanup
+
+  # Step 3: Check BibTeX references before publishing
+  check-references:
+    name: check-references
+    needs: [build-folder]
+    if: >-
+      needs.build-folder.result == 'success' &&
+      inputs.check_references
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.build-folder.outputs.checkout_ref }}
+          fetch-depth: 1
+
+      - name: Check BibTeX references (DOI & URL presence and accessibility)
+        uses: DawanNguyen/aivn-common-action-flows/actions/check-references@v1
+        with:
+          target-folders-json: ${{ needs.build-folder.outputs.target_folders }}
+
+  # Step 4: Publish compiled PDFs into `export_root/` on `target_branch` (preserving existing HTML/CSS/JS)
+  publish-pdf:
+    name: publish-pdf
+    needs: [scan-files, build-folder, check-references]
+    if: >-
+      always() &&
+      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') &&
+      github.ref == format('refs/heads/{0}', inputs.allowed_branch) &&
+      needs.build-folder.result == 'success' &&
+      (needs.check-references.result == 'success' || needs.check-references.result == 'skipped')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download built PDFs artifact
+        uses: actions/download-artifact@v7
+        with:
+          name: latex-built-pdfs
+          path: .ci-downloaded-pdfs
+
+      - name: Publish PDFs to target branch
+        uses: DawanNguyen/aivn-common-action-flows/actions/publish-pdf@v1
+        with:
+          source-dir: .ci-downloaded-pdfs
+          target-branch: ${{ inputs.target_branch }}
+          export-root: ${{ inputs.export_root }}
+          allowed-branch: ${{ inputs.allowed_branch }}
+          current-branch: ${{ needs.build-folder.outputs.branch_name }}
+          source-sha: ${{ needs.build-folder.outputs.checkout_ref }}
+          generate-manifest: ${{ inputs.generate_manifest }}
+          dry-run: ${{ inputs.dry_run }}
+          github-token: ${{ secrets.PUBLISH_PDF_TOKEN || github.token }}
+          repository: ${{ github.repository }}
+          server-url: ${{ github.server_url }}
+          work-dir: .ci-publish-pdf-repo
+
+      - name: Clean publish staging files
+        if: always()
+        run: |
+          rm -rf .ci-downloaded-pdfs .ci-publish-pdf-repo

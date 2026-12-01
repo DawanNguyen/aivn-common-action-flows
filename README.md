@@ -19,7 +19,8 @@ Consumer repositories reference these flows via `uses: DawanNguyen/aivn-common-a
 | Flow | Reusable Workflow | Purpose | Step-by-Step Guide | Caller Template |
 | :--- | :--- | :--- | :--- | :--- |
 | **Validate LaTeX** | `.github/workflows/validate-latex.yml` | Read-only check on **any branch**: scans modified `.tex` files/folders (or a chosen project on manual run), builds the whole affected folder with strict warning checks, and verifies every `.bib` reference has an accessible DOI/URL. | [docs/validate-latex.md](docs/validate-latex.md) | [templates/caller-validate-latex.yml](templates/caller-validate-latex.yml) |
-| **Sync Overleaf** | `.github/workflows/sync-overleaf.yml` | **`main`-branch only** deployment: runs `validate-latex` first, then bundles and syncs the selected project (plus `shared/latex/`) to Overleaf using secrets. | [docs/sync-overleaf.md](docs/sync-overleaf.md) | [templates/caller-sync-overleaf.yml](templates/caller-sync-overleaf.yml) |
+| **Publish PDF** | `.github/workflows/publish-pdf.yml` | **`main`/`master`-only** deployment: builds validated LaTeX folders and saves compiled PDFs + `build/manifest.json` into a target branch (default: `page` for GitHub Pages) while preserving existing HTML/CSS/JS files. | [docs/publish-pdf.md](docs/publish-pdf.md) | [templates/caller-publish-pdf.yml](templates/caller-publish-pdf.yml) |
+| **Sync Overleaf** | `.github/workflows/sync-overleaf.yml` | **`main`/`master`-only** deployment: runs `validate-latex` first, then bundles and syncs the selected project (plus `shared/latex/`) to Overleaf using secrets. | [docs/sync-overleaf.md](docs/sync-overleaf.md) | [templates/caller-sync-overleaf.yml](templates/caller-sync-overleaf.yml) |
 | **Cleanup Merged Branch** | `.github/workflows/cleanup-merged-branch.yml` | Automatically deletes a PR's dev branch after merge into `main`, with guards for fork PRs, unmerged PRs, and protected branches. | [docs/cleanup-merged-branch.md](docs/cleanup-merged-branch.md) | [templates/caller-cleanup-merged-branch.yml](templates/caller-cleanup-merged-branch.yml) |
 
 ## Composite Actions
@@ -27,8 +28,9 @@ Consumer repositories reference these flows via `uses: DawanNguyen/aivn-common-a
 | Action | Path | Purpose |
 | :--- | :--- | :--- |
 | **Detect LaTeX Changes** | [actions/detect-latex-changes](actions/detect-latex-changes/action.yml) | Change detection, `*main*.tex` validation, and personal AI-folder push guard. |
-| **Build LaTeX** | [actions/build-latex](actions/build-latex/action.yml) | Standalone/folder LaTeX compilation checks, strict `.log`/`.blg` diagnostics, optional PDF export, and cleanup. |
+| **Build LaTeX** | [actions/build-latex](actions/build-latex/action.yml) | Standalone/folder LaTeX compilation checks, strict `.log`/`.blg` diagnostics, configurable PDF export (`branch`/`mirror`/`flat`), and cleanup. |
 | **Check References** | [actions/check-references](actions/check-references/action.yml) | Audits `.bib` files for `doi`/`url` presence and verifies DOI/URL existence and accessibility. |
+| **Publish PDF** | [actions/publish-pdf](actions/publish-pdf/action.yml) | Commits and pushes compiled PDFs (plus optional `build/manifest.json`) to a target branch (e.g. `page`) without modifying existing HTML/CSS/JS files. |
 | **Sync Overleaf** | [actions/sync-overleaf](actions/sync-overleaf/action.yml) | Bundles clean LaTeX sources + `shared/latex` and pushes fast-forward to Overleaf `master`. |
 | **Delete Merged Branch** | [actions/delete-merged-branch](actions/delete-merged-branch/action.yml) | Safely deletes a merged PR's dev branch via GitHub REST API with protected-branch and fork guards. |
 
@@ -49,12 +51,14 @@ Consumer repositories reference these flows via `uses: DawanNguyen/aivn-common-a
 │       ├── test-samples.yml              # Manual sample validation workflow
 │       ├── test-sync-overleaf.yml        # Manual CI -> Overleaf sync test workflow
 │       ├── validate-latex.yml            # Reusable LaTeX & reference validation flow
+│       ├── publish-pdf.yml               # Reusable LaTeX build & PDF-to-branch publish flow
 │       ├── sync-overleaf.yml             # Reusable main-only Overleaf sync flow
 │       └── cleanup-merged-branch.yml     # Reusable post-merge dev branch cleanup flow
 ├── actions/
 │   ├── detect-latex-changes/             # Change scanner, *main*.tex check & AI guard
 │   ├── build-latex/                      # Standalone/folder LaTeX check & cleanup
 │   ├── check-references/                 # BibTeX DOI/URL presence & reachability check
+│   ├── publish-pdf/                      # Non-destructive PDF + manifest publisher for Pages branches
 │   ├── sync-overleaf/                    # Overleaf bundler & fast-forward Git sync
 │   └── delete-merged-branch/             # Guarded post-merge branch deletion action
 ├── samples/
@@ -64,6 +68,7 @@ Consumer repositories reference these flows via `uses: DawanNguyen/aivn-common-a
 │   └── shared/latex/                     # Sample shared .sty package
 ├── templates/
 │   ├── caller-validate-latex.yml         # Caller stub for validate-latex
+│   ├── caller-publish-pdf.yml            # Caller stub for publish-pdf
 │   ├── caller-sync-overleaf.yml          # Caller stub for sync-overleaf
 │   ├── caller-cleanup-merged-branch.yml  # Caller stub for cleanup-merged-branch
 │   └── gitignore-ai-folders.txt          # Ignore snippet for personal AI folders
@@ -71,12 +76,14 @@ Consumer repositories reference these flows via `uses: DawanNguyen/aivn-common-a
 │   ├── test_detect_latex_changes.py
 │   ├── test_build_latex.py
 │   ├── test_check_references.py
+│   ├── test_publish_pdf.py
 │   ├── test_sync_overleaf.py
 │   ├── test_delete_merged_branch.py
 │   ├── test_samples.py
 │   └── test_workflows.py
 └── docs/
     ├── validate-latex.md                 # Step-by-step reuse guide for validate-latex
+    ├── publish-pdf.md                    # Step-by-step reuse guide for publish-pdf
     ├── sync-overleaf.md                  # Step-by-step reuse guide for sync-overleaf
     ├── cleanup-merged-branch.md          # Step-by-step reuse guide for cleanup-merged-branch
     └── versioning.md                     # Tagging (v1 / v1.x.y) & release policy

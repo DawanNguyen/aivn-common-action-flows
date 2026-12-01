@@ -21,6 +21,10 @@ inputs:
     description: Root folder name for exported PDFs (used when mode=step3)
     required: false
     default: "build"
+  export-layout:
+    description: "Exported PDF path layout: 'branch' (<root>/<branch>/<folder>@<stem>.pdf), 'mirror' (<root>/<folder>/<stem>.pdf), or 'flat' (<root>/<folder>@<stem>.pdf)"
+    required: false
+    default: "branch"
   strict-warnings:
     description: Fail build on any remaining LaTeX or Biber warning/error
     required: false
@@ -53,6 +57,7 @@ runs:
         INPUT_TARGET_FOLDERS_JSON: ${{ inputs.target-folders-json }}
         INPUT_BRANCH_NAME: ${{ inputs.branch-name }}
         INPUT_EXPORT_ROOT: ${{ inputs.export-root }}
+        INPUT_EXPORT_LAYOUT: ${{ inputs.export-layout }}
         INPUT_STRICT_WARNINGS: ${{ inputs.strict-warnings }}
       run: |
         case "${INPUT_MODE}" in
@@ -66,6 +71,7 @@ runs:
               --target-folders-json "${INPUT_TARGET_FOLDERS_JSON}" \
               --branch-name "${INPUT_BRANCH_NAME}" \
               --export-root "${INPUT_EXPORT_ROOT}" \
+              --export-layout "${INPUT_EXPORT_LAYOUT}" \
               --strict-warnings "${INPUT_STRICT_WARNINGS}"
             ;;
           cleanup)

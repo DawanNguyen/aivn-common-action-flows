@@ -23,9 +23,16 @@ sync_mod = load_module()
 class TestSyncOverleaf(unittest.TestCase):
     def test_enforce_allowed_branch(self):
         sync_mod.enforce_allowed_branch("main", "main")
+        sync_mod.enforce_allowed_branch("master", "master")
         with self.assertRaises(SystemExit) as ctx:
             sync_mod.enforce_allowed_branch("feat/dev-branch", "main")
         self.assertIn("only allowed from branch 'main'", str(ctx.exception))
+        with self.assertRaises(SystemExit):
+            sync_mod.enforce_allowed_branch("feat/dev-branch", "feat/dev-branch")
+        with self.assertRaises(SystemExit):
+            sync_mod.enforce_allowed_branch("main", "")
+        with self.assertRaises(SystemExit):
+            sync_mod.enforce_allowed_branch("main", "master")
 
     def test_stage_overleaf_bundle_and_exclusions(self):
         with tempfile.TemporaryDirectory() as tmp:
