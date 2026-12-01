@@ -6,10 +6,8 @@ Reusable GitHub Actions workflow (`DawanNguyen/aivn-common-action-flows/.github/
 
 ```mermaid
 flowchart LR
-    S1["Scan Files"] --> S2["Build Standalone"]
-    S2 --> S3["Build Whole Folder"]
-    S1 -. "when standalone skipped" .-> S3
-    S3 -->|"success"| R["Check References"]
+    S1["Scan Files"] -->|"affected .tex / .tex folder"| S2["Build Whole Folder"]
+    S2 -->|"success"| R["Check References"]
 ```
 
 ---
@@ -38,11 +36,6 @@ on:
         type: choice
         options:
           - continual-learning
-      target_tex_files:
-        description: "Optional comma-separated .tex files for standalone check"
-        required: false
-        default: ""
-        type: string
 
 permissions:
   contents: read
@@ -56,7 +49,6 @@ jobs:
     uses: DawanNguyen/aivn-common-action-flows/.github/workflows/validate-latex.yml@v1
     with:
       build_folder: ${{ github.event_name == 'workflow_dispatch' && (inputs.project_name == 'continual-learning' && 'topics/continual-learning/latex' || '') || '' }}
-      target_tex_files: ${{ github.event_name == 'workflow_dispatch' && inputs.target_tex_files || '' }}
       strict_warnings: true
       block_ai_folders: true
       check_references: true
@@ -90,15 +82,14 @@ Append [templates/gitignore-ai-folders.txt](../templates/gitignore-ai-folders.tx
 1. Open a Pull Request (or push new commits to an open PR — `opened`, `synchronize`, `reopened`). Older in-progress runs for the same PR are cancelled automatically.
 2. **Scan Files** inspects the PR diff (`base...head`):
    - Fails immediately if personal AI folders are added or modified (when `block_ai_folders: true`).
-   - Proceeds only if a `.tex` file changed OR a file inside an immediate `.tex` folder (depth 1, ignoring subfolders) changed. Otherwise stops cleanly.
-3. **Build Standalone** compiles any directly updated `.tex` file one by one (auto-wrapping chapter fragments with their parent `main*.tex` preamble). Skipped if no `.tex` file was directly modified.
-4. **Build Whole Folder** compiles all `*main*.tex` documents in every affected folder (runs whether **Build Standalone** succeeded or was skipped).
-5. **Check References** runs only after **Build Whole Folder** succeeds, auditing every `.bib` entry in the affected folder(s).
+   - Proceeds only if a `.tex` file changed OR a file inside an immediate `.tex` folder (depth 1, ignoring subfolders) changed. Otherwise stops cleanly without starting the TeX Live container.
+3. **Build Whole Folder** compiles all `*main*.tex` documents in every affected folder directly (no separate standalone `.tex` build step).
+4. **Check References** runs only after **Build Whole Folder** succeeds, auditing every `.bib` entry in the affected folder(s).
 
 ### Manual Run (on any branch)
 1. Make sure `.github/workflows/validate-latex.yml` exists on your default branch (`main`) so GitHub displays the **Run workflow** button.
 2. Open **Actions → validate-latex → Run workflow**.
-3. Pick any branch, choose `project_name`, optionally enter `target_tex_files`, and click **Run workflow**.
+3. Pick any branch, choose `project_name`, and click **Run workflow**.
 
 ---
 
@@ -106,8 +97,7 @@ Append [templates/gitignore-ai-folders.txt](../templates/gitignore-ai-folders.tx
 
 | Input | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `build_folder` | `string` | `""` | Project folder to validate directly (manual run); leave empty on `push` to scan modified folders. |
-| `target_tex_files` | `string` | `""` | Optional comma-separated `.tex` file paths for standalone check. |
+| `build_folder` | `string` | `""` | Project folder to validate directly (manual run); leave empty on PR to scan modified `.tex` files/folders. |
 | `strict_warnings` | `boolean` | `true` | Fail on any remaining LaTeX/Biber warning or error in final `.log`/`.blg`. |
 | `block_ai_folders` | `boolean` | `true` | Block pushes that add or modify personal AI folders. |
 | `check_references` | `boolean` | `true` | Verify all `.bib` references have an accessible `doi` or `url` after build passes. |
@@ -120,7 +110,7 @@ Append [templates/gitignore-ai-folders.txt](../templates/gitignore-ai-folders.tx
 ## Understanding Failures
 
 - **Personal AI folder detected:** Run `git rm -r --cached <folder>` to untrack the folder while keeping your local copy.
-- **LaTeX / Biber warning or error (`strict_warnings: true`):** Inspect the **Job Summary** table or download the uploaded `latex-standalone-failure-logs` / `latex-folder-failure-logs` artifact (contains `.log` and `.blg`).
+- **LaTeX / Biber warning or error (`strict_warnings: true`):** Inspect the **Job Summary** table or download the uploaded `latex-folder-failure-logs` artifact (contains `.log` and `.blg`).
 - **`Check References` failure:** Open the **Check References Summary** in the run's **Summary** tab:
   - **Step (1):** Lists every citation key missing both `doi` and `url`.
   - **Step (2):** Lists every `doi` (checked via DOI Handle API) or `url` (checked via HTTP `HEAD`/`GET`) that returned 404/error or could not be reached.

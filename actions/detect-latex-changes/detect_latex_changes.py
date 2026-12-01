@@ -280,7 +280,7 @@ def write_step_summary(
             lines.append(f"- ... and {len(reasons) - 30} more")
     if changed_tex_files:
         lines.append("")
-        lines.append("### Standalone `.tex` build targets")
+        lines.append("### Changed `.tex` files detected")
         for f in changed_tex_files:
             lines.append(f"- `{f}`")
     if target_folders:

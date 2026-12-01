@@ -4,12 +4,7 @@ on:
   workflow_call:
     inputs:
       build_folder:
-        description: "Optional project folder to validate directly (must contain a *main*.tex file); leave empty on push to scan modified folders"
-        required: false
-        default: ""
-        type: string
-      target_tex_files:
-        description: "Optional comma-separated .tex files for standalone check"
+        description: "Optional project folder to validate directly (must contain a *main*.tex file); leave empty on PR to scan modified folders"
         required: false
         default: ""
         type: string
@@ -48,13 +43,12 @@ permissions:
   contents: read
 
 jobs:
-  # Step 1: Scan files, guard AI folders, and resolve target .tex files / folders
+  # Step 1: Scan files, guard AI folders, and check whether .tex files or immediate .tex folders changed
   scan-files:
     name: Scan Files
     runs-on: ubuntu-latest
     outputs:
       should_build: ${{ steps.detect.outputs.should_build }}
-      changed_tex_files: ${{ steps.detect.outputs.changed_tex_files }}
       target_folders: ${{ steps.detect.outputs.target_folders }}
       checkout_ref: ${{ steps.meta.outputs.checkout_ref }}
       branch_name: ${{ steps.meta.outputs.branch_name }}
@@ -95,58 +89,13 @@ jobs:
           head-sha: ${{ github.event.pull_request.head.sha || github.sha }}
           default-branch: ${{ steps.meta.outputs.default_branch }}
           manual-folder: ${{ inputs.build_folder }}
-          manual-tex-files: ${{ inputs.target_tex_files }}
           block-ai-folders: ${{ inputs.block_ai_folders }}
 
-  # Step 2: Validate directly updated .tex files standalone, one by one (skipped if none)
-  build-standalone:
-    name: Build Standalone
-    needs: [scan-files]
-    if: >-
-      needs.scan-files.outputs.should_build == 'true' &&
-      needs.scan-files.outputs.changed_tex_files != '[]'
-    runs-on: ubuntu-latest
-    container:
-      image: ${{ inputs.texlive_image }}
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
-        with:
-          ref: ${{ needs.scan-files.outputs.checkout_ref }}
-          fetch-depth: 1
-
-      - name: Build updated .tex files standalone (one by one)
-        uses: DawanNguyen/aivn-common-action-flows/actions/build-latex@v1
-        with:
-          mode: step2
-          changed-tex-json: ${{ needs.scan-files.outputs.changed_tex_files }}
-          strict-warnings: ${{ inputs.strict_warnings }}
-
-      - name: Upload standalone failure logs (if any)
-        if: failure()
-        uses: actions/upload-artifact@v6
-        with:
-          name: latex-standalone-failure-logs
-          path: .ci-artifacts/logs/
-          if-no-files-found: ignore
-          retention-days: 7
-
-      - name: Clean standalone workspace
-        if: always()
-        uses: DawanNguyen/aivn-common-action-flows/actions/build-latex@v1
-        with:
-          mode: cleanup
-
-  # Step 3: Validate whole affected folder(s); runs whether Build Standalone succeeded or was skipped
+  # Step 2: Build whole affected folder(s) whenever .tex files or immediate .tex folders changed
   build-folder:
     name: Build Whole Folder
-    needs: [scan-files, build-standalone]
-    if: >-
-      always() &&
-      !cancelled() &&
-      needs.scan-files.result == 'success' &&
-      needs.scan-files.outputs.should_build == 'true' &&
-      (needs.build-standalone.result == 'success' || needs.build-standalone.result == 'skipped')
+    needs: [scan-files]
+    if: needs.scan-files.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     container:
       image: ${{ inputs.texlive_image }}
@@ -193,7 +142,7 @@ jobs:
         with:
           mode: cleanup
 
-  # Step 4: Check references.bib DOI/URL presence & accessibility (runs only after Build Whole Folder succeeds)
+  # Step 3: Check references.bib DOI/URL presence & accessibility (runs only after Build Whole Folder succeeds)
   check-references:
     name: Check References
     needs: [build-folder]

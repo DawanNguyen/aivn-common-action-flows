@@ -18,7 +18,7 @@ Consumer repositories reference these flows via `uses: DawanNguyen/aivn-common-a
 
 | Flow | Reusable Workflow | Purpose | Step-by-Step Guide | Caller Template |
 | :--- | :--- | :--- | :--- | :--- |
-| **Validate LaTeX** | `.github/workflows/validate-latex.yml` | Read-only check on **any branch**: scans modified files (or a chosen project on manual run), builds standalone + whole folder with strict warning checks, and verifies every `.bib` reference has an accessible DOI/URL. | [docs/validate-latex.md](docs/validate-latex.md) | [templates/caller-validate-latex.yml](templates/caller-validate-latex.yml) |
+| **Validate LaTeX** | `.github/workflows/validate-latex.yml` | Read-only check on **any branch**: scans modified `.tex` files/folders (or a chosen project on manual run), builds the whole affected folder with strict warning checks, and verifies every `.bib` reference has an accessible DOI/URL. | [docs/validate-latex.md](docs/validate-latex.md) | [templates/caller-validate-latex.yml](templates/caller-validate-latex.yml) |
 | **Sync Overleaf** | `.github/workflows/sync-overleaf.yml` | **`main`-branch only** deployment: runs `validate-latex` first, then bundles and syncs the selected project (plus `shared/latex/`) to Overleaf using secrets. | [docs/sync-overleaf.md](docs/sync-overleaf.md) | [templates/caller-sync-overleaf.yml](templates/caller-sync-overleaf.yml) |
 | **Cleanup Merged Branch** | `.github/workflows/cleanup-merged-branch.yml` | Automatically deletes a PR's dev branch after merge into `main`, with guards for fork PRs, unmerged PRs, and protected branches. | [docs/cleanup-merged-branch.md](docs/cleanup-merged-branch.md) | [templates/caller-cleanup-merged-branch.yml](templates/caller-cleanup-merged-branch.yml) |
 
