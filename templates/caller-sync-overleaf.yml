@@ -25,6 +25,7 @@ concurrency:
 
 jobs:
   sync-overleaf:
+    name: sync-overleaf
     if: github.ref == 'refs/heads/main'
     uses: DawanNguyen/aivn-common-action-flows/.github/workflows/sync-overleaf.yml@v1
     with:

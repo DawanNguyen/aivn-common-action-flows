@@ -6,8 +6,8 @@ Reusable GitHub Actions workflow (`DawanNguyen/aivn-common-action-flows/.github/
 
 ```mermaid
 flowchart LR
-    S1["Scan Files"] -->|"affected .tex / .tex folder"| S2["Build Whole Folder"]
-    S2 -->|"success"| R["Check References"]
+    S1["scan-files"] -->|"affected .tex / .tex folder"| S2["build-folder"]
+    S2 -->|"success"| R["check-references"]
 ```
 
 ---
@@ -46,6 +46,7 @@ concurrency:
 
 jobs:
   validate-latex:
+    name: validate-latex
     uses: DawanNguyen/aivn-common-action-flows/.github/workflows/validate-latex.yml@v1
     with:
       build_folder: ${{ github.event_name == 'workflow_dispatch' && (inputs.project_name == 'continual-learning' && 'topics/continual-learning/latex' || '') || '' }}

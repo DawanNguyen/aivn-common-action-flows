@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Changed
+- Standardized job/node names across `validate-latex.yml`, `test-samples.yml`, and caller templates to kebab-case `action-name` format (`scan-files`, `build-folder`, `check-references`, `validate-latex`, `sync-overleaf`, `cleanup-merged-branch`), enforced by `tests/test_workflows.py`.
 - Streamlined `validate-latex.yml`, `ci.yml`, `test-samples.yml`, and `templates/caller-validate-latex.yml` by removing the separate `Build Standalone` job and `target_tex_files` input so changes to `.tex` files or immediate `.tex` folders go directly from `Scan Files` to `Build Whole Folder` → `Check References`, eliminating duplicate TeX Live container runtime.
 
 ### Added

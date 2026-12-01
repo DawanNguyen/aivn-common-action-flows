@@ -24,6 +24,7 @@ concurrency:
 
 jobs:
   validate-latex:
+    name: validate-latex
     uses: DawanNguyen/aivn-common-action-flows/.github/workflows/validate-latex.yml@v1
     with:
       build_folder: ${{ github.event_name == 'workflow_dispatch' && (inputs.project_name == 'continual-learning' && 'topics/continual-learning/latex' || '') || '' }}

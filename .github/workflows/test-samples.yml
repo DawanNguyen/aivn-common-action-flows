@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   scan-files:
-    name: Scan Files
+    name: scan-files
     runs-on: ubuntu-latest
     outputs:
       should_build: ${{ steps.detect.outputs.should_build }}
@@ -36,7 +36,7 @@ jobs:
           manual-folder: samples/${{ inputs.sample_project }}
 
   build-folder:
-    name: Build Whole Folder
+    name: build-folder
     needs: [scan-files]
     if: needs.scan-files.outputs.should_build == 'true'
     runs-on: ubuntu-latest
@@ -75,7 +75,7 @@ jobs:
           mode: cleanup
 
   check-references:
-    name: Check References
+    name: check-references
     needs: [build-folder]
     if: needs.build-folder.result == 'success'
     runs-on: ubuntu-latest

@@ -4,7 +4,7 @@ Minimal LaTeX sample projects used to test all workflows and composite actions i
 
 | Sample | Purpose | Expected Result |
 | :--- | :--- | :--- |
-| `samples/latex-valid/` | Clean multi-file LaTeX project (`main.tex` + `section-intro.tex` + `references.bib` + `.latexmkrc`) using `samples/shared/latex/sample_style.sty`. | **PASS** across `CI` (`Scan Files`, `Build Whole Folder`, `Check References`) and `Test Sync Overleaf`. |
+| `samples/latex-valid/` | Clean multi-file LaTeX project (`main.tex` + `section-intro.tex` + `references.bib` + `.latexmkrc`) using `samples/shared/latex/sample_style.sty`. | **PASS** across `CI` (`scan-files`, `build-folder`, `check-references`) and `Test Sync Overleaf`. |
 | `samples/latex-invalid-refs/` | Compilable LaTeX project whose `references.bib` intentionally includes an entry missing `doi`/`url` and an inaccessible DOI/URL. | Builds cleanly, then **FAIL** at `Check References`. |
 | `samples/shared/latex/` | Minimal shared `.sty` file used to verify `TEXINPUTS` resolution and Overleaf `shared/latex/` bundling. | Loaded via `.latexmkrc` locally and bundled into `shared/latex/` for Overleaf. |
 
