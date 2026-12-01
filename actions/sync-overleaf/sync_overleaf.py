@@ -133,9 +133,13 @@ def run_git(
     secrets_to_redact: list[str],
     check: bool = True,
 ) -> subprocess.CompletedProcess[str]:
+    # Overleaf Git remotes always use SHA-1; ignore any SHA-256 GIT_DEFAULT_HASH inherited from caller repos.
+    env = os.environ.copy()
+    env.pop("GIT_DEFAULT_HASH", None)
     proc = subprocess.run(
         ["git", "-c", "core.quotepath=false", *args],
         cwd=str(cwd),
+        env=env,
         text=True,
         encoding="utf-8",
         errors="replace",

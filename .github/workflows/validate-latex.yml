@@ -52,6 +52,7 @@ jobs:
       target_folders: ${{ steps.detect.outputs.target_folders }}
       checkout_ref: ${{ steps.meta.outputs.checkout_ref }}
       branch_name: ${{ steps.meta.outputs.branch_name }}
+      git_object_format: ${{ steps.meta.outputs.git_object_format }}
     steps:
       - name: Resolve workflow metadata
         id: meta
@@ -60,16 +61,24 @@ jobs:
           BRANCH_NAME: ${{ github.head_ref || github.ref_name }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
         run: |
+          if [ "${#CHECKOUT_REF}" -eq 64 ]; then
+            GIT_OBJECT_FORMAT="sha256"
+          else
+            GIT_OBJECT_FORMAT="sha1"
+          fi
+          echo "GIT_DEFAULT_HASH=${GIT_OBJECT_FORMAT}" >> "${GITHUB_ENV}"
           {
             echo "checkout_ref=${CHECKOUT_REF}"
             echo "branch_name=${BRANCH_NAME}"
             echo "default_branch=${DEFAULT_BRANCH}"
+            echo "git_object_format=${GIT_OBJECT_FORMAT}"
           } >> "${GITHUB_OUTPUT}"
           {
             echo "## Preflight"
             echo "- **Event:** \`${GITHUB_EVENT_NAME}\`"
             echo "- **Branch:** \`${BRANCH_NAME}\`"
             echo "- **Commit:** \`${CHECKOUT_REF}\`"
+            echo "- **Git object format:** \`${GIT_OBJECT_FORMAT}\`"
           } >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Checkout repository (full history for git diff)
@@ -97,11 +106,14 @@ jobs:
     needs: [scan-files]
     if: needs.scan-files.outputs.should_build == 'true'
     runs-on: ubuntu-latest
+    env:
+      GIT_DEFAULT_HASH: ${{ needs.scan-files.outputs.git_object_format }}
     container:
       image: ${{ inputs.texlive_image }}
     outputs:
       target_folders: ${{ needs.scan-files.outputs.target_folders }}
       checkout_ref: ${{ needs.scan-files.outputs.checkout_ref }}
+      git_object_format: ${{ needs.scan-files.outputs.git_object_format }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
@@ -150,6 +162,8 @@ jobs:
       needs.build-folder.result == 'success' &&
       inputs.check_references
     runs-on: ubuntu-latest
+    env:
+      GIT_DEFAULT_HASH: ${{ needs.build-folder.outputs.git_object_format }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
