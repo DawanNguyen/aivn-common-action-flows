@@ -35,14 +35,26 @@ def git(cwd: pathlib.Path, *args: str) -> str:
 
 class TestPublishPdf(unittest.TestCase):
     def test_branch_guards(self):
+        pp.enforce_branch_guards("main", "main", "page")
         pp.enforce_branch_guards("master", "master", "page")
-        pp.enforce_branch_guards("feat/demo", "", "page")
 
         with self.assertRaises(SystemExit):
             pp.enforce_branch_guards("feat/demo", "master", "page")
 
         with self.assertRaises(SystemExit):
+            pp.enforce_branch_guards("feat/demo", "", "page")
+
+        with self.assertRaises(SystemExit):
+            pp.enforce_branch_guards("feat/demo", "feat/demo", "page")
+
+        with self.assertRaises(SystemExit):
+            pp.enforce_branch_guards("main", "master", "page")
+
+        with self.assertRaises(SystemExit):
             pp.enforce_branch_guards("master", "master", "master")
+
+        with self.assertRaises(SystemExit):
+            pp.enforce_branch_guards("master", "master", "main")
 
         with self.assertRaises(SystemExit):
             pp.enforce_branch_guards("master", "master", "")

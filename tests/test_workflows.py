@@ -118,13 +118,15 @@ class TestWorkflowAndActionYaml(unittest.TestCase):
         jobs = wf["jobs"]
         self.assertEqual(list(jobs.keys()), ["validate-latex", "sync-to-overleaf"])
         self.assertEqual([j["name"] for j in jobs.values()], ["validate-latex", "sync-to-overleaf"])
-        self.assertIn("refs/heads/", jobs["validate-latex"]["if"])
+        self.assertIn("refs/heads/main", jobs["validate-latex"]["if"])
+        self.assertIn("refs/heads/master", jobs["validate-latex"]["if"])
         self.assertIn("steps", jobs["validate-latex"])
         self.assertFalse(
             any(step.get("with", {}).get("mode") == "step2" for step in jobs["validate-latex"]["steps"])
         )
         self.assertEqual(jobs["sync-to-overleaf"]["needs"], ["validate-latex"])
-        self.assertIn("refs/heads/", jobs["sync-to-overleaf"]["if"])
+        self.assertIn("refs/heads/main", jobs["sync-to-overleaf"]["if"])
+        self.assertIn("refs/heads/master", jobs["sync-to-overleaf"]["if"])
 
         caller = yaml.safe_load((REPO_ROOT / "templates" / "caller-sync-overleaf.yml").read_text(encoding="utf-8"))
         self.assertEqual(caller["jobs"]["sync-overleaf"]["if"], "github.ref == 'refs/heads/main'")
@@ -182,6 +184,10 @@ class TestWorkflowAndActionYaml(unittest.TestCase):
             },
         )
         self.assertEqual(jobs["publish-pdf"]["permissions"], {"contents": "write"})
+        self.assertIn("refs/heads/main", jobs["scan-files"]["if"])
+        self.assertIn("refs/heads/master", jobs["scan-files"]["if"])
+        self.assertIn("refs/heads/main", jobs["publish-pdf"]["if"])
+        self.assertIn("refs/heads/master", jobs["publish-pdf"]["if"])
         self.assertFalse(
             any(
                 step.get("with", {}).get("mode") == "step2"

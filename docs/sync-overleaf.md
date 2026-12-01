@@ -10,7 +10,7 @@ flowchart LR
 ```
 
 - **2-node graph:** All validation steps (`detect-latex-changes` → `build-latex` → `check-references`) run inside a single `validate-latex` node (sharing one TeX Live container), followed by `sync-to-overleaf`.
-- **Strict `main`-only policy:** Both jobs enforce `if: github.ref == format('refs/heads/{0}', inputs.allowed_branch)` (default: `main`). Running from any dev branch skips immediately without deploying.
+- **Strict `main`/`master`-only policy:** Both jobs and `actions/sync-overleaf` enforce that deployments run strictly on `main` or `master` matching `inputs.allowed_branch` (default: `main`). Running from any dev branch or configuring a non-`main`/`master` branch is blocked immediately.
 - **Safety gate:** `sync-to-overleaf` runs **only** after `validate-latex` passes completely.
 
 ---
@@ -116,7 +116,7 @@ jobs:
 | `build_folder` | `string` | *(required)* | LaTeX folder for the selected project (must contain `*main*.tex`). |
 | `project_id_secret` | `string` | *(required)* | GitHub Actions secret name storing the Overleaf project ID. |
 | `shared_latex_dir` | `string` | `"shared/latex"` | Optional shared LaTeX directory to bundle for Overleaf (set `""` to disable). |
-| `allowed_branch` | `string` | `"main"` | Branch allowed to deploy to Overleaf. |
+| `allowed_branch` | `string` | `"main"` | Source branch allowed to deploy to Overleaf (strictly `main` or `master` only). |
 | `strict_warnings` | `boolean` | `true` | Fail Step 1 validation on any LaTeX/Biber warning or error. |
 | `block_ai_folders` | `boolean` | `true` | Block personal AI folders during Step 1 verification. |
 | `check_references` | `boolean` | `true` | Verify all `.bib` references have accessible DOIs/URLs during Step 1 verification. |

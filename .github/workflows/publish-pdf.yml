@@ -14,7 +14,7 @@ on:
         default: "page"
         type: string
       allowed_branch:
-        description: "Only allow publishing from this source branch (e.g. `main` or `master`; empty = any branch)"
+        description: "Source branch allowed to publish PDFs (must be `main` or `master`)"
         required: false
         default: "main"
         type: string
@@ -70,7 +70,9 @@ jobs:
   # Step 1: Scan changed files (or manual folder) and guard personal AI folders
   scan-files:
     name: scan-files
-    if: inputs.allowed_branch == '' || github.ref == format('refs/heads/{0}', inputs.allowed_branch)
+    if: >-
+      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') &&
+      github.ref == format('refs/heads/{0}', inputs.allowed_branch)
     runs-on: ubuntu-latest
     outputs:
       should_build: ${{ steps.detect.outputs.should_build }}
@@ -197,7 +199,8 @@ jobs:
     needs: [scan-files, build-folder, check-references]
     if: >-
       always() &&
-      (inputs.allowed_branch == '' || github.ref == format('refs/heads/{0}', inputs.allowed_branch)) &&
+      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') &&
+      github.ref == format('refs/heads/{0}', inputs.allowed_branch) &&
       needs.build-folder.result == 'success' &&
       (needs.check-references.result == 'success' || needs.check-references.result == 'skipped')
     runs-on: ubuntu-latest

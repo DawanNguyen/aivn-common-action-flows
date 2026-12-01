@@ -15,6 +15,8 @@ import urllib.parse
 from pathlib import Path
 from typing import Any
 
+PERMITTED_SOURCE_BRANCHES = ("main", "master")
+
 
 def parse_bool(raw: str) -> bool:
     return raw.strip().lower() in ("1", "true", "yes", "on")
@@ -67,15 +69,20 @@ def enforce_branch_guards(current_branch: str, allowed_branch: str, target_branc
         raise SystemExit("ERROR: target-branch must not be empty.")
     if not current:
         raise SystemExit("ERROR: current-branch must not be empty.")
-    if allowed and current != allowed:
+    if allowed not in PERMITTED_SOURCE_BRANCHES:
         raise SystemExit(
-            f"ERROR: Publishing PDFs is only allowed from branch '{allowed}', "
-            f"but current branch is '{current}'."
+            f"ERROR: allowed-branch must be one of {list(PERMITTED_SOURCE_BRANCHES)}, "
+            f"got '{allowed}'."
         )
-    if target == current:
+    if current not in PERMITTED_SOURCE_BRANCHES or current != allowed:
         raise SystemExit(
-            f"ERROR: target-branch ('{target}') must differ from source branch ('{current}') "
-            "so compiled PDFs are not committed onto the source branch."
+            f"ERROR: Publishing PDFs is only allowed from branch '{allowed}' "
+            f"(main/master only), but current branch is '{current}'."
+        )
+    if target in PERMITTED_SOURCE_BRANCHES or target == current:
+        raise SystemExit(
+            f"ERROR: target-branch ('{target}') must not be 'main', 'master', or the source branch ('{current}') "
+            "so compiled PDFs are never committed onto a development branch."
         )
 
 
@@ -426,7 +433,7 @@ def main() -> int:
     parser.add_argument("--source-dir", required=True, help="Directory containing exported PDFs")
     parser.add_argument("--target-branch", default="page", help="Target branch name")
     parser.add_argument("--export-root", default="build", help="Export root folder inside target branch")
-    parser.add_argument("--allowed-branch", default="main", help="Allowed source branch (empty = any)")
+    parser.add_argument("--allowed-branch", default="main", help="Allowed source branch (must be 'main' or 'master')")
     parser.add_argument("--current-branch", required=True, help="Current source branch name")
     parser.add_argument("--source-sha", default="HEAD", help="Source commit SHA")
     parser.add_argument("--generate-manifest", default="true", help="Generate <export-root>/manifest.json")

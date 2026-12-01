@@ -150,7 +150,7 @@ fetch('./build/manifest.json')
 | :--- | :--- | :--- | :--- |
 | `build_folder` | `string` | `""` | Project folder to build directly (manual run); leave empty on `push` to scan modified folders. |
 | `target_branch` | `string` | `"page"` | Target branch where compiled PDFs are published. |
-| `allowed_branch` | `string` | `"main"` | Source branch permitted to publish (set `"master"` for `master`-based repos; `""` allows any branch). |
+| `allowed_branch` | `string` | `"main"` | Source branch permitted to publish (strictly `main` or `master` only). |
 | `export_root` | `string` | `"build"` | Target root folder inside `target_branch`. |
 | `export_layout` | `string` | `"mirror"` | Output path layout: `mirror`, `flat`, or `branch`. |
 | `generate_manifest` | `boolean` | `true` | Maintain `<export_root>/manifest.json` indexing all PDFs under `<export_root>/`. |

@@ -27,7 +27,7 @@ jobs:
   # Node 1: Run all CI checks (unit tests + scan + folder build + check references) in one node
   run-ci-jobs:
     name: run-ci-jobs
-    if: inputs.dry_run || github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/xu-cheng/texlive-full:latest
@@ -101,7 +101,7 @@ jobs:
   sync-to-project:
     name: sync-to-project
     needs: [run-ci-jobs]
-    if: inputs.dry_run || github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -115,7 +115,7 @@ jobs:
           project-name: ${{ inputs.sample_project }}
           source-folder: samples/${{ inputs.sample_project }}
           shared-latex-dir: samples/shared/latex
-          allowed-branch: ${{ inputs.dry_run && github.ref_name || 'main' }}
+          allowed-branch: ${{ github.ref_name }}
           current-branch: ${{ github.ref_name }}
           source-sha: ${{ github.sha }}
           overleaf-git-token: ${{ secrets.OVERLEAF_GIT_TOKEN }}

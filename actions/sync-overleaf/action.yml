@@ -13,7 +13,7 @@ inputs:
     required: false
     default: ""
   allowed-branch:
-    description: Branch allowed to deploy to Overleaf
+    description: Source branch allowed to deploy to Overleaf (must be `main` or `master`)
     required: false
     default: "main"
   current-branch:

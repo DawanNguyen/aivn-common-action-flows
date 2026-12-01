@@ -14,7 +14,7 @@ inputs:
     required: false
     default: "build"
   allowed-branch:
-    description: Only allow publishing from this source branch (leave empty to allow any branch)
+    description: Source branch permitted to publish PDFs (must be `main` or `master`)
     required: false
     default: "main"
   current-branch:

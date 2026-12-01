@@ -21,7 +21,7 @@ on:
         default: "shared/latex"
         type: string
       allowed_branch:
-        description: "Only allow deploying to Overleaf from this branch"
+        description: "Source branch allowed to deploy to Overleaf (must be `main` or `master`)"
         required: false
         default: "main"
         type: string
@@ -58,7 +58,9 @@ jobs:
   # Node 1: Validate LaTeX project (scan + build whole folder + check references) in one node
   validate-latex:
     name: validate-latex
-    if: github.ref == format('refs/heads/{0}', inputs.allowed_branch)
+    if: >-
+      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') &&
+      github.ref == format('refs/heads/{0}', inputs.allowed_branch)
     runs-on: ubuntu-latest
     container:
       image: ${{ inputs.texlive_image }}
@@ -120,7 +122,9 @@ jobs:
   sync-to-overleaf:
     name: sync-to-overleaf
     needs: [validate-latex]
-    if: github.ref == format('refs/heads/{0}', inputs.allowed_branch)
+    if: >-
+      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') &&
+      github.ref == format('refs/heads/{0}', inputs.allowed_branch)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
