@@ -38,7 +38,6 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       should_build: ${{ steps.detect.outputs.should_build }}
-      changed_tex_files: ${{ steps.detect.outputs.changed_tex_files }}
       target_folders: ${{ steps.detect.outputs.target_folders }}
     steps:
       - name: Checkout repository
@@ -52,10 +51,9 @@ jobs:
         with:
           event-name: workflow_dispatch
           manual-folder: samples/latex-valid
-          manual-tex-files: samples/latex-valid/section-intro.tex
 
-  build-standalone:
-    name: build-standalone
+  build-folder:
+    name: build-folder
     needs: [scan-files]
     runs-on: ubuntu-latest
     container:
@@ -68,47 +66,11 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Run standalone build on sample fragment
-        uses: ./actions/build-latex
-        with:
-          mode: step2
-          changed-tex-json: ${{ needs.scan-files.outputs.changed_tex_files }}
-          strict-warnings: true
-
-      - name: Upload standalone failure logs (if any)
-        if: failure()
-        uses: actions/upload-artifact@v6
-        with:
-          name: sample-standalone-failure-logs
-          path: .ci-artifacts/logs/
-          if-no-files-found: ignore
-          retention-days: 7
-
-      - name: Clean workspace
-        if: always()
-        uses: ./actions/build-latex
-        with:
-          mode: cleanup
-
-  build-folder:
-    name: build-folder
-    needs: [build-standalone]
-    runs-on: ubuntu-latest
-    container:
-      image: ghcr.io/xu-cheng/texlive-full:latest
-    outputs:
-      target_folders: ${{ needs.build-standalone.outputs.target_folders }}
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
-        with:
-          fetch-depth: 1
-
       - name: Run full-folder build on sample project
         uses: ./actions/build-latex
         with:
           mode: step3
-          target-folders-json: ${{ needs.build-standalone.outputs.target_folders }}
+          target-folders-json: ${{ needs.scan-files.outputs.target_folders }}
           branch-name: ${{ github.head_ref || github.ref_name }}
           export-root: build
           strict-warnings: true

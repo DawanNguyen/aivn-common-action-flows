@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Changed
+- Streamlined `validate-latex.yml`, `ci.yml`, `test-samples.yml`, and `templates/caller-validate-latex.yml` by removing the separate `Build Standalone` job and `target_tex_files` input so changes to `.tex` files or immediate `.tex` folders go directly from `Scan Files` to `Build Whole Folder` → `Check References`, eliminating duplicate TeX Live container runtime.
+
 ### Added
 - Reusable `cleanup-merged-branch` workflow (`.github/workflows/cleanup-merged-branch.yml`) and composite action (`actions/delete-merged-branch`) to automatically delete a PR's dev branch after merge into `main`, with guards for unmerged PRs, fork PRs, protected branch patterns, optional allowed prefixes, dry-run mode, and idempotent already-deleted handling.
 - Dogfood cleanup workflow (`.github/workflows/auto-cleanup-merged-branch.yml`), caller template (`templates/caller-cleanup-merged-branch.yml`), reuse guide (`docs/cleanup-merged-branch.md`), and unit/workflow tests (`tests/test_delete_merged_branch.py`).

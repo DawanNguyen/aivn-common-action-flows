@@ -25,28 +25,37 @@ class TestWorkflowAndActionYaml(unittest.TestCase):
     def test_reusable_validate_latex_dag(self):
         wf = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "validate-latex.yml").read_text(encoding="utf-8"))
         self.assertIn("workflow_call", wf[True])
+        self.assertNotIn("target_tex_files", wf[True]["workflow_call"]["inputs"])
         self.assertEqual(wf["permissions"], {"contents": "read"})
         jobs = wf["jobs"]
-        self.assertEqual(list(jobs.keys()), ["scan-files", "build-standalone", "build-folder", "check-references"])
+        self.assertEqual(list(jobs.keys()), ["scan-files", "build-folder", "check-references"])
         self.assertEqual(
             [j["name"] for j in jobs.values()],
-            ["Scan Files", "Build Standalone", "Build Whole Folder", "Check References"],
+            ["Scan Files", "Build Whole Folder", "Check References"],
         )
         dag = {k: v.get("needs", []) for k, v in jobs.items()}
         self.assertEqual(
             dag,
             {
                 "scan-files": [],
-                "build-standalone": ["scan-files"],
-                "build-folder": ["scan-files", "build-standalone"],
+                "build-folder": ["scan-files"],
                 "check-references": ["build-folder"],
             },
+        )
+        self.assertFalse(
+            any(
+                step.get("with", {}).get("mode") == "step2"
+                for job in jobs.values()
+                for step in job.get("steps", [])
+            )
         )
 
         caller = yaml.safe_load((REPO_ROOT / "templates" / "caller-validate-latex.yml").read_text(encoding="utf-8"))
         self.assertNotIn("push", caller[True])
         self.assertEqual(caller[True]["pull_request"]["types"], ["opened", "synchronize", "reopened"])
         self.assertIn("project_name", caller[True]["workflow_dispatch"]["inputs"])
+        self.assertNotIn("target_tex_files", caller[True]["workflow_dispatch"]["inputs"])
+        self.assertNotIn("target_tex_files", caller["jobs"]["validate-latex"]["with"])
         self.assertIn("workflow_dispatch", caller["jobs"]["validate-latex"]["with"]["build_folder"])
         self.assertIn("validate-latex.yml@v1", caller["jobs"]["validate-latex"]["uses"])
 
@@ -57,12 +66,30 @@ class TestWorkflowAndActionYaml(unittest.TestCase):
         expected_ci_jobs = [
             "run-unit-tests",
             "scan-files",
-            "build-standalone",
             "build-folder",
             "check-references",
         ]
         self.assertEqual(list(ci_wf["jobs"].keys()), expected_ci_jobs)
         self.assertEqual([j["name"] for j in ci_wf["jobs"].values()], expected_ci_jobs)
+        self.assertFalse(
+            any(
+                step.get("with", {}).get("mode") == "step2"
+                for job in ci_wf["jobs"].values()
+                for step in job.get("steps", [])
+            )
+        )
+
+        test_samples = yaml.safe_load(
+            (REPO_ROOT / ".github" / "workflows" / "test-samples.yml").read_text(encoding="utf-8")
+        )
+        self.assertEqual(list(test_samples["jobs"].keys()), ["scan-files", "build-folder", "check-references"])
+        self.assertFalse(
+            any(
+                step.get("with", {}).get("mode") == "step2"
+                for job in test_samples["jobs"].values()
+                for step in job.get("steps", [])
+            )
+        )
 
         test_sync = yaml.safe_load(
             (REPO_ROOT / ".github" / "workflows" / "test-sync-overleaf.yml").read_text(encoding="utf-8")

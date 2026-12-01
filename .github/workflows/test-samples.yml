@@ -11,11 +11,6 @@ on:
         options:
           - latex-valid
           - latex-invalid-refs
-      run_standalone:
-        description: "Also test Build Standalone on section-intro.tex (when available)"
-        required: false
-        default: true
-        type: boolean
 
 permissions:
   contents: read
@@ -26,7 +21,6 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       should_build: ${{ steps.detect.outputs.should_build }}
-      changed_tex_files: ${{ steps.detect.outputs.changed_tex_files }}
       target_folders: ${{ steps.detect.outputs.target_folders }}
     steps:
       - name: Checkout repository
@@ -40,54 +34,11 @@ jobs:
         with:
           event-name: workflow_dispatch
           manual-folder: samples/${{ inputs.sample_project }}
-          manual-tex-files: ${{ inputs.sample_project == 'latex-valid' && inputs.run_standalone && 'samples/latex-valid/section-intro.tex' || '' }}
-
-  build-standalone:
-    name: Build Standalone
-    needs: [scan-files]
-    if: >-
-      needs.scan-files.outputs.should_build == 'true' &&
-      needs.scan-files.outputs.changed_tex_files != '[]'
-    runs-on: ubuntu-latest
-    container:
-      image: ghcr.io/xu-cheng/texlive-full:latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
-        with:
-          fetch-depth: 1
-
-      - name: Run standalone build check
-        uses: ./actions/build-latex
-        with:
-          mode: step2
-          changed-tex-json: ${{ needs.scan-files.outputs.changed_tex_files }}
-          strict-warnings: true
-
-      - name: Upload standalone failure logs (if any)
-        if: failure()
-        uses: actions/upload-artifact@v6
-        with:
-          name: sample-standalone-failure-logs
-          path: .ci-artifacts/logs/
-          if-no-files-found: ignore
-          retention-days: 7
-
-      - name: Clean workspace
-        if: always()
-        uses: ./actions/build-latex
-        with:
-          mode: cleanup
 
   build-folder:
     name: Build Whole Folder
-    needs: [scan-files, build-standalone]
-    if: >-
-      always() &&
-      !cancelled() &&
-      needs.scan-files.result == 'success' &&
-      needs.scan-files.outputs.should_build == 'true' &&
-      (needs.build-standalone.result == 'success' || needs.build-standalone.result == 'skipped')
+    needs: [scan-files]
+    if: needs.scan-files.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/xu-cheng/texlive-full:latest
