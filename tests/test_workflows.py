@@ -1,9 +1,11 @@
 import pathlib
+import re
 import unittest
 
 import yaml
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
+KEBAB_CASE_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
 
 class TestWorkflowAndActionYaml(unittest.TestCase):
@@ -21,6 +23,14 @@ class TestWorkflowAndActionYaml(unittest.TestCase):
             self.assertNotIn("actions/download-artifact@v4", text, f"Deprecated Node 20 download-artifact in {path}")
             data = yaml.safe_load(text)
             self.assertIsInstance(data, dict, f"Invalid YAML object in {path}")
+            if isinstance(data.get("jobs"), dict):
+                for job_id, job in data["jobs"].items():
+                    self.assertRegex(job_id, KEBAB_CASE_RE, f"Job ID '{job_id}' must be kebab-case in {path}")
+                    self.assertEqual(
+                        job.get("name"),
+                        job_id,
+                        f"Job '{job_id}' in {path} must have name matching kebab-case action-name format",
+                    )
 
     def test_reusable_validate_latex_dag(self):
         wf = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "validate-latex.yml").read_text(encoding="utf-8"))
@@ -31,7 +41,7 @@ class TestWorkflowAndActionYaml(unittest.TestCase):
         self.assertEqual(list(jobs.keys()), ["scan-files", "build-folder", "check-references"])
         self.assertEqual(
             [j["name"] for j in jobs.values()],
-            ["Scan Files", "Build Whole Folder", "Check References"],
+            ["scan-files", "build-folder", "check-references"],
         )
         dag = {k: v.get("needs", []) for k, v in jobs.items()}
         self.assertEqual(
