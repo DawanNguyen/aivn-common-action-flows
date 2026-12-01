@@ -22,6 +22,17 @@ def parse_bool(raw: str) -> bool:
     return raw.strip().lower() in ("1", "true", "yes", "on")
 
 
+def detect_object_format(source_sha: str) -> str:
+    """Return 'sha256' for 64-hex SHA-256 repositories, else env override or 'sha1'."""
+    cleaned = source_sha.strip()
+    if len(cleaned) == 64 and all(ch in "0123456789abcdefABCDEF" for ch in cleaned):
+        return "sha256"
+    env_hash = os.environ.get("GIT_DEFAULT_HASH", "").strip().lower()
+    if env_hash in ("sha1", "sha256"):
+        return env_hash
+    return "sha1"
+
+
 def remove_tree(path: Path) -> None:
     """Remove a directory tree cleanly, handling read-only `.git/objects` files on Windows."""
     if not path.exists():
@@ -316,12 +327,13 @@ def publish_pdfs(
         host = server_url.replace("https://", "").replace("http://", "").rstrip("/")
         remote_url = f"https://x-access-token:{github_token}@{host}/{repository}.git"
 
+    object_format = detect_object_format(source_sha)
     last_err = ""
     for attempt in range(1, 4):
         remove_tree(work_dir)
         work_dir.mkdir(parents=True, exist_ok=True)
 
-        run_git(["init"], cwd=work_dir, secrets_to_redact=secrets_to_redact)
+        run_git(["init", f"--object-format={object_format}"], cwd=work_dir, secrets_to_redact=secrets_to_redact)
         run_git(["config", "user.name", "github-actions[bot]"], cwd=work_dir, secrets_to_redact=secrets_to_redact)
         run_git(
             ["config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"],

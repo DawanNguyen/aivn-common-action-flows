@@ -94,6 +94,13 @@ class TestDetectLatexChanges(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 detect.parse_manual_inputs(root, "topics/cl/figures", "")
 
+    def test_is_zero_sha_supports_sha1_and_sha256(self):
+        self.assertTrue(detect.is_zero_sha("0" * 40))
+        self.assertTrue(detect.is_zero_sha("0" * 64))
+        self.assertFalse(detect.is_zero_sha("a" * 40))
+        self.assertFalse(detect.is_zero_sha("a" * 64))
+        self.assertFalse(detect.is_zero_sha(""))
+
 
 if __name__ == "__main__":
     unittest.main()

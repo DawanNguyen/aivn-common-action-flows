@@ -23,6 +23,12 @@ from pathlib import Path
 ZERO_SHA = "0" * 40
 DOC_CLASS_RE = re.compile(r"\\documentclass(?:\[[^\]]*\])?\{[^}]+\}")
 
+
+def is_zero_sha(ref: str) -> bool:
+    """Return True for all-zero SHA-1 (40 chars) or SHA-256 (64 chars) refs."""
+    cleaned = ref.strip()
+    return len(cleaned) in (40, 64) and set(cleaned) == {"0"}
+
 FORBIDDEN_AI_DIRS = {
     ".agents",
     ".claude",
@@ -67,7 +73,7 @@ def run_git(args: list[str], cwd: Path, check: bool = True) -> subprocess.Comple
 
 
 def commit_exists(ref: str, cwd: Path) -> bool:
-    if not ref or ref == ZERO_SHA:
+    if not ref or is_zero_sha(ref):
         return False
     res = run_git(["cat-file", "-e", f"{ref}^{{commit}}"], cwd=cwd, check=False)
     return res.returncode == 0

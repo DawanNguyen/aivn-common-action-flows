@@ -230,6 +230,46 @@ class TestPublishPdf(unittest.TestCase):
             self.assertEqual(manifest["count"], 1)
             self.assertFalse((work_dir / ".git").exists())
 
+    def test_publish_to_sha256_bare_remote(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = pathlib.Path(tmp)
+            bare_remote = base / "remote-sha256.git"
+            bare_remote.mkdir()
+            git(bare_remote, "init", "--bare", "--object-format=sha256")
+
+            staged_pdfs = base / "downloaded-pdfs"
+            pdf = staged_pdfs / "build" / "docs" / "QML-Basic" / "main.pdf"
+            pdf.parent.mkdir(parents=True)
+            pdf.write_bytes(b"%PDF-1.4 sha256-repo")
+
+            sha256_commit = "a" * 64
+            self.assertEqual(pp.detect_object_format(sha256_commit), "sha256")
+
+            rc = pp.publish_pdfs(
+                source_dir=staged_pdfs,
+                work_dir=base / "work",
+                target_branch="page",
+                export_root="build",
+                allowed_branch="master",
+                current_branch="master",
+                source_sha=sha256_commit,
+                github_token="dummy-token",
+                repository="DawanNguyen/aivn-qml-cl",
+                generate_manifest=True,
+                dry_run=False,
+                remote_url_override=str(bare_remote),
+            )
+            self.assertEqual(rc, 0)
+
+            inspect_dir = base / "inspect"
+            git(base, "clone", "--branch", "page", str(bare_remote), str(inspect_dir))
+            self.assertEqual(
+                (inspect_dir / "build" / "docs" / "QML-Basic" / "main.pdf").read_bytes(),
+                b"%PDF-1.4 sha256-repo",
+            )
+            manifest = json.loads((inspect_dir / "build" / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["count"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

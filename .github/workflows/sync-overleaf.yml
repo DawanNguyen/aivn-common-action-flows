@@ -64,7 +64,22 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: ${{ inputs.texlive_image }}
+    outputs:
+      git_object_format: ${{ steps.git_fmt.outputs.git_object_format }}
     steps:
+      - name: Configure Git object format
+        id: git_fmt
+        env:
+          CHECKOUT_REF: ${{ github.sha }}
+        run: |
+          if [ "${#CHECKOUT_REF}" -eq 64 ]; then
+            GIT_OBJECT_FORMAT="sha256"
+          else
+            GIT_OBJECT_FORMAT="sha1"
+          fi
+          echo "GIT_DEFAULT_HASH=${GIT_OBJECT_FORMAT}" >> "${GITHUB_ENV}"
+          echo "git_object_format=${GIT_OBJECT_FORMAT}" >> "${GITHUB_OUTPUT}"
+
       - name: Checkout repository
         uses: actions/checkout@v5
         with:
@@ -126,6 +141,8 @@ jobs:
       (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') &&
       github.ref == format('refs/heads/{0}', inputs.allowed_branch)
     runs-on: ubuntu-latest
+    env:
+      GIT_DEFAULT_HASH: ${{ needs.validate-latex.outputs.git_object_format }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
