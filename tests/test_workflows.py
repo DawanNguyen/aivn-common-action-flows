@@ -54,6 +54,10 @@ class TestWorkflowAndActionYaml(unittest.TestCase):
         )
         self.assertIn("GIT_DEFAULT_HASH", jobs["build-folder"].get("env", {}))
         self.assertIn("GIT_DEFAULT_HASH", jobs["check-references"].get("env", {}))
+        for job in jobs.values():
+            for step in job.get("steps", []):
+                if str(step.get("uses", "")).startswith("actions/checkout@"):
+                    self.assertNotIn("ref", step.get("with", {}))
         self.assertFalse(
             any(
                 step.get("with", {}).get("mode") == "step2"
@@ -188,6 +192,10 @@ class TestWorkflowAndActionYaml(unittest.TestCase):
         self.assertEqual(jobs["publish-pdf"]["permissions"], {"contents": "write"})
         self.assertIn("GIT_DEFAULT_HASH", jobs["build-folder"].get("env", {}))
         self.assertIn("GIT_DEFAULT_HASH", jobs["check-references"].get("env", {}))
+        for job in jobs.values():
+            for step in job.get("steps", []):
+                if str(step.get("uses", "")).startswith("actions/checkout@"):
+                    self.assertNotIn("ref", step.get("with", {}))
         self.assertIn("GIT_DEFAULT_HASH", jobs["publish-pdf"].get("env", {}))
         self.assertIn("refs/heads/main", jobs["scan-files"]["if"])
         self.assertIn("refs/heads/master", jobs["scan-files"]["if"])
