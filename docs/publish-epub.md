@@ -6,15 +6,11 @@ Reusable GitHub Actions workflow (`DawanNguyen/aivn-common-action-flows/.github/
 
 ```mermaid
 flowchart LR
-    S1["scan-files"] -->|"affected .tex / .tex folder"| S2["build-folder"]
-    S2 -->|"success / skipped"| R["check-references"]
-    R -->|"success / skipped"| E["build-epub"]
-    E -->|"success"| P["publish-epub"]
+    V["validate-latex<br/>(scan-files + build-folder + check-references)"] -->|"affected .tex / .tex folder"| P["publish-epub<br/>(build-epub + publish-epub)"]
 ```
 
-- **Fast skip on non-LaTeX commits:** `scan-files` runs on plain `ubuntu-latest` and exits early if no `.tex` file or immediate `.tex` folder changed.
-- **Validation gate:** `build-folder` (optional, default `validate_latex: true`) and `check-references` (default `true`) run before EPUB conversion and publishing.
-- **Theme-neutral EPUB3:** `build-epub` uses Pandoc with `--mathml`, `--citeproc`, and a transparent-background CSS stylesheet so readers can switch Light / Sepia / Dark themes, font family, and font size cleanly.
+- **Single validation node (`validate-latex`):** Runs `detect-latex-changes` (guarding AI folders and detecting affected `.tex` folders), optional TeX Live compilation (`validate_latex: true`), and BibTeX DOI/URL checks (`check_references: true`) in one job — matching `sync-overleaf.yml`.
+- **Single build & publish node (`publish-epub`):** Runs on plain `ubuntu-latest` only when `validate-latex` succeeds with `should_build == 'true'`. Converts affected folders into theme-neutral EPUB3 archives (Pandoc `--mathml`, `--citeproc`, transparent CSS) and immediately publishes them to `target_branch` without artifact upload/download overhead.
 - **Non-destructive sync:** Existing site files, compiled PDFs, and `build/manifest.json` on `target_branch` are preserved untouched; EPUBs are indexed separately in `build/epub-manifest.json`.
 
 ---
@@ -23,7 +19,7 @@ flowchart LR
 
 ### 1. Check Repository Conventions
 - Keep each LaTeX document's `*main*.tex` root file, `.tex` section files, and `.bib` files directly in the same folder (depth 1).
-- Do not track `build/` on your development branch (`master`/`main`); add `build/`, `.ci-downloaded-epubs/`, and `.ci-publish-epub-repo/` to `.gitignore`.
+- Do not track `build/` on your development branch (`master`/`main`); add `build/`, `.ci-artifacts/`, and `.ci-publish-epub-repo/` to `.gitignore`.
 - On your GitHub Pages branch (`page`), keep your HTML/CSS/JS site files at the root; CI writes compiled `.epub` files into `build/` and indexes them in `build/epub-manifest.json`.
 
 ### 2. Add `.github/workflows/publish-epub.yml`
@@ -130,7 +126,7 @@ Because `publish-epub` writes `build/epub-manifest.json` while `publish-pdf` wri
 | `export_layout` | `string` | `"mirror"` | Output path layout: `mirror`, `flat`, or `branch`. |
 | `generate_manifest` | `boolean` | `true` | Maintain `<export_root>/<manifest_filename>` indexing all EPUBs under `<export_root>/`. |
 | `manifest_filename` | `string` | `"epub-manifest.json"` | Manifest filename inside `export_root`. |
-| `validate_latex` | `boolean` | `true` | Run `build-folder` with TeX Live before EPUB conversion. |
+| `validate_latex` | `boolean` | `true` | Compile the LaTeX project with TeX Live inside `validate-latex` before EPUB conversion. |
 | `strict_warnings` | `boolean` | `true` | Fail TeX Live validation on remaining LaTeX/Biber warnings or errors. |
 | `block_ai_folders` | `boolean` | `true` | Block personal AI folders during scanning. |
 | `check_references` | `boolean` | `true` | Run BibTeX DOI/URL checks before EPUB conversion. |

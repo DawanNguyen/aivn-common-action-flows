@@ -235,31 +235,41 @@ class TestWorkflowAndActionYaml(unittest.TestCase):
         self.assertEqual(wf["permissions"], {"contents": "read"})
 
         jobs = wf["jobs"]
-        expected_jobs = ["scan-files", "build-folder", "check-references", "build-epub", "publish-epub"]
+        expected_jobs = ["validate-latex", "publish-epub"]
         self.assertEqual(list(jobs.keys()), expected_jobs)
         self.assertEqual([j["name"] for j in jobs.values()], expected_jobs)
         dag = {k: v.get("needs", []) for k, v in jobs.items()}
         self.assertEqual(
             dag,
             {
-                "scan-files": [],
-                "build-folder": ["scan-files"],
-                "check-references": ["scan-files", "build-folder"],
-                "build-epub": ["scan-files", "build-folder", "check-references"],
-                "publish-epub": ["scan-files", "build-epub"],
+                "validate-latex": [],
+                "publish-epub": ["validate-latex"],
             },
         )
+        validate_uses = [str(step.get("uses", "")) for step in jobs["validate-latex"].get("steps", [])]
+        self.assertTrue(any("actions/detect-latex-changes@" in u for u in validate_uses))
+        self.assertTrue(any("actions/build-latex@" in u for u in validate_uses))
+        self.assertTrue(any("actions/check-references@" in u for u in validate_uses))
+        publish_uses = [str(step.get("uses", "")) for step in jobs["publish-epub"].get("steps", [])]
+        self.assertTrue(any("actions/build-epub@" in u for u in publish_uses))
+        self.assertTrue(any("actions/publish-epub@" in u for u in publish_uses))
         self.assertEqual(jobs["publish-epub"]["permissions"], {"contents": "write"})
-        for jname in ("build-folder", "check-references", "build-epub", "publish-epub"):
-            self.assertIn("GIT_DEFAULT_HASH", jobs[jname].get("env", {}))
+        self.assertIn("GIT_DEFAULT_HASH", jobs["publish-epub"].get("env", {}))
         for job in jobs.values():
             for step in job.get("steps", []):
                 if str(step.get("uses", "")).startswith("actions/checkout@"):
                     self.assertNotIn("ref", step.get("with", {}))
-        self.assertIn("refs/heads/main", jobs["scan-files"]["if"])
-        self.assertIn("refs/heads/master", jobs["scan-files"]["if"])
+        self.assertIn("refs/heads/main", jobs["validate-latex"]["if"])
+        self.assertIn("refs/heads/master", jobs["validate-latex"]["if"])
         self.assertIn("refs/heads/main", jobs["publish-epub"]["if"])
         self.assertIn("refs/heads/master", jobs["publish-epub"]["if"])
+        self.assertFalse(
+            any(
+                step.get("with", {}).get("mode") == "step2"
+                for job in jobs.values()
+                for step in job.get("steps", [])
+            )
+        )
 
         caller = yaml.safe_load((REPO_ROOT / "templates" / "caller-publish-epub.yml").read_text(encoding="utf-8"))
         self.assertEqual(caller[True]["push"]["branches"], ["master"])
