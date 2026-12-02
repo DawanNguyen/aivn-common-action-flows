@@ -1,0 +1,90 @@
+name: Publish EPUB
+description: Commit and push compiled LaTeX EPUB3 files into a target branch (e.g. `page` for GitHub Pages) without modifying existing site files or PDFs.
+
+inputs:
+  source-dir:
+    description: Directory containing staged compiled EPUBs (e.g. `.ci-downloaded-epubs`)
+    required: true
+  target-branch:
+    description: Target branch to publish EPUBs into (e.g. `page`, `gh-pages`)
+    required: false
+    default: "page"
+  export-root:
+    description: Root folder inside `target-branch` where EPUBs and manifest are stored
+    required: false
+    default: "build"
+  allowed-branch:
+    description: Source branch permitted to publish EPUBs (must be `main` or `master`)
+    required: false
+    default: "main"
+  current-branch:
+    description: Source branch name triggering the publish
+    required: true
+  source-sha:
+    description: Source commit SHA
+    required: false
+    default: "HEAD"
+  generate-manifest:
+    description: Write/update `<export-root>/<manifest-filename>` indexing all EPUBs under `<export-root>/` on `target-branch`
+    required: false
+    default: "true"
+  manifest-filename:
+    description: Manifest filename stored under `<export-root>/` (kept separate from `manifest.json` used by `publish-pdf`)
+    required: false
+    default: "epub-manifest.json"
+  dry-run:
+    description: Stage EPUBs and manifest preview locally without pushing to `target-branch`
+    required: false
+    default: "false"
+  github-token:
+    description: "GitHub token with `contents: write` permission (or PAT/App token if `target-branch` protection requires bypass)"
+    required: true
+  repository:
+    description: Target repository in `owner/repo` format
+    required: false
+    default: ${{ github.repository }}
+  server-url:
+    description: GitHub server URL
+    required: false
+    default: ${{ github.server_url }}
+  work-dir:
+    description: Temporary working directory used to stage and push `target-branch`
+    required: false
+    default: ".ci-publish-epub-repo"
+
+runs:
+  using: composite
+  steps:
+    - name: Publish built EPUBs to target branch
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        INPUT_SOURCE_DIR: ${{ inputs.source-dir }}
+        INPUT_TARGET_BRANCH: ${{ inputs.target-branch }}
+        INPUT_EXPORT_ROOT: ${{ inputs.export-root }}
+        INPUT_ALLOWED_BRANCH: ${{ inputs.allowed-branch }}
+        INPUT_CURRENT_BRANCH: ${{ inputs.current-branch }}
+        INPUT_SOURCE_SHA: ${{ inputs.source-sha }}
+        INPUT_GENERATE_MANIFEST: ${{ inputs.generate-manifest }}
+        INPUT_MANIFEST_FILENAME: ${{ inputs.manifest-filename }}
+        INPUT_DRY_RUN: ${{ inputs.dry-run }}
+        INPUT_REPOSITORY: ${{ inputs.repository }}
+        INPUT_SERVER_URL: ${{ inputs.server-url }}
+        INPUT_WORK_DIR: ${{ inputs.work-dir }}
+      run: |
+        if [ -n "${GITHUB_TOKEN}" ]; then
+          echo "::add-mask::${GITHUB_TOKEN}"
+        fi
+        python3 "${GITHUB_ACTION_PATH}/publish_epub.py" \
+          --source-dir "${INPUT_SOURCE_DIR}" \
+          --target-branch "${INPUT_TARGET_BRANCH}" \
+          --export-root "${INPUT_EXPORT_ROOT}" \
+          --allowed-branch "${INPUT_ALLOWED_BRANCH}" \
+          --current-branch "${INPUT_CURRENT_BRANCH}" \
+          --source-sha "${INPUT_SOURCE_SHA}" \
+          --generate-manifest "${INPUT_GENERATE_MANIFEST}" \
+          --manifest-filename "${INPUT_MANIFEST_FILENAME}" \
+          --dry-run "${INPUT_DRY_RUN}" \
+          --repository "${INPUT_REPOSITORY}" \
+          --server-url "${INPUT_SERVER_URL}" \
+          --work-dir "${INPUT_WORK_DIR}"

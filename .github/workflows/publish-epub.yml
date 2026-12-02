@@ -1,0 +1,299 @@
+name: Reusable Publish EPUB
+
+on:
+  workflow_call:
+    inputs:
+      build_folder:
+        description: "Optional project folder to build directly (must contain a *main*.tex file); leave empty on push to scan modified folders"
+        required: false
+        default: ""
+        type: string
+      target_branch:
+        description: "Branch where compiled EPUBs are saved (e.g. `page` for GitHub Pages)"
+        required: false
+        default: "page"
+        type: string
+      allowed_branch:
+        description: "Source branch allowed to publish EPUBs (must be `main` or `master`)"
+        required: false
+        default: "main"
+        type: string
+      export_root:
+        description: "Root folder inside `target_branch` storing compiled EPUBs and manifest"
+        required: false
+        default: "build"
+        type: string
+      export_layout:
+        description: "Exported EPUB path layout inside `export_root`: `mirror` (<folder>/<stem>.epub), `flat` (<folder>@<stem>.epub), or `branch` (<branch>/<folder>@<stem>.epub)"
+        required: false
+        default: "mirror"
+        type: string
+      generate_manifest:
+        description: "Maintain `<export_root>/<manifest_filename>` indexing all EPUBs in `<export_root>/` on `target_branch`"
+        required: false
+        default: true
+        type: boolean
+      manifest_filename:
+        description: "EPUB manifest filename inside `export_root` (kept separate from `manifest.json` used by `publish-pdf`)"
+        required: false
+        default: "epub-manifest.json"
+        type: string
+      validate_latex:
+        description: "Compile the LaTeX project with TeX Live (`build-folder`) before generating EPUB"
+        required: false
+        default: true
+        type: boolean
+      strict_warnings:
+        description: "Fail validation on any remaining LaTeX or Biber warning/error when `validate_latex` is true"
+        required: false
+        default: true
+        type: boolean
+      block_ai_folders:
+        description: "Fail if personal AI folders (.agents/, .claude/, etc.) are added/modified"
+        required: false
+        default: true
+        type: boolean
+      check_references:
+        description: "Verify all BibTeX references have an accessible DOI or URL before publishing"
+        required: false
+        default: true
+        type: boolean
+      math_mode:
+        description: "Math rendering mode in EPUB3: `mathml` (default, theme-aware), `webtex`, or `plain`"
+        required: false
+        default: "mathml"
+        type: string
+      texlive_image:
+        description: "Docker image used for LaTeX validation when `validate_latex` is true"
+        required: false
+        default: "ghcr.io/xu-cheng/texlive-full:latest"
+        type: string
+      dry_run:
+        description: "Build and stage EPUBs without pushing to `target_branch`"
+        required: false
+        default: false
+        type: boolean
+    secrets:
+      PUBLISH_EPUB_TOKEN:
+        description: "Optional PAT or GitHub App token if `target_branch` protection blocks the default `GITHUB_TOKEN`"
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  # Step 1: Scan changed files (or manual folder) and guard personal AI folders
+  scan-files:
+    name: scan-files
+    if: >-
+      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') &&
+      github.ref == format('refs/heads/{0}', inputs.allowed_branch)
+    runs-on: ubuntu-latest
+    outputs:
+      should_build: ${{ steps.detect.outputs.should_build }}
+      target_folders: ${{ steps.detect.outputs.target_folders }}
+      checkout_ref: ${{ steps.meta.outputs.checkout_ref }}
+      branch_name: ${{ steps.meta.outputs.branch_name }}
+      git_object_format: ${{ steps.meta.outputs.git_object_format }}
+    steps:
+      - name: Resolve workflow metadata
+        id: meta
+        env:
+          CHECKOUT_REF: ${{ github.sha }}
+          BRANCH_NAME: ${{ github.head_ref || github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
+          TARGET_BRANCH: ${{ inputs.target_branch }}
+        run: |
+          if [ "${#CHECKOUT_REF}" -eq 64 ]; then
+            GIT_OBJECT_FORMAT="sha256"
+          else
+            GIT_OBJECT_FORMAT="sha1"
+          fi
+          echo "GIT_DEFAULT_HASH=${GIT_OBJECT_FORMAT}" >> "${GITHUB_ENV}"
+          {
+            echo "checkout_ref=${CHECKOUT_REF}"
+            echo "branch_name=${BRANCH_NAME}"
+            echo "default_branch=${DEFAULT_BRANCH}"
+            echo "git_object_format=${GIT_OBJECT_FORMAT}"
+          } >> "${GITHUB_OUTPUT}"
+          {
+            echo "## Preflight"
+            echo "- **Event:** \`${GITHUB_EVENT_NAME}\`"
+            echo "- **Source branch:** \`${BRANCH_NAME}\`"
+            echo "- **Target branch:** \`${TARGET_BRANCH}\`"
+            echo "- **Commit:** \`${CHECKOUT_REF}\`"
+            echo "- **Git object format:** \`${GIT_OBJECT_FORMAT}\`"
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Checkout repository (full history for git diff)
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Guard AI folders & scan changed .tex files/folders
+        id: detect
+        uses: DawanNguyen/aivn-common-action-flows/actions/detect-latex-changes@v1
+        with:
+          event-name: ${{ github.event_name }}
+          before: ${{ github.event.before }}
+          after: ${{ github.sha }}
+          base-sha: ${{ github.event.pull_request.base.sha }}
+          head-sha: ${{ github.event.pull_request.head.sha || github.sha }}
+          default-branch: ${{ steps.meta.outputs.default_branch }}
+          manual-folder: ${{ inputs.build_folder }}
+          block-ai-folders: ${{ inputs.block_ai_folders }}
+
+  # Step 2: Optional strict TeX Live validation gate before converting to EPUB
+  build-folder:
+    name: build-folder
+    needs: [scan-files]
+    if: >-
+      needs.scan-files.outputs.should_build == 'true' &&
+      inputs.validate_latex
+    runs-on: ubuntu-latest
+    env:
+      GIT_DEFAULT_HASH: ${{ needs.scan-files.outputs.git_object_format }}
+    container:
+      image: ${{ inputs.texlive_image }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+
+      - name: Validate whole affected folder(s) with TeX Live
+        uses: DawanNguyen/aivn-common-action-flows/actions/build-latex@v1
+        with:
+          mode: step3
+          target-folders-json: ${{ needs.scan-files.outputs.target_folders }}
+          branch-name: ${{ needs.scan-files.outputs.branch_name }}
+          export-root: ${{ inputs.export_root }}
+          export-layout: ${{ inputs.export_layout }}
+          strict-warnings: ${{ inputs.strict_warnings }}
+
+      - name: Upload folder failure logs (if any)
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: latex-folder-failure-logs
+          path: .ci-artifacts/logs/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Clean folder workspace
+        if: always()
+        uses: DawanNguyen/aivn-common-action-flows/actions/build-latex@v1
+        with:
+          mode: cleanup
+
+  # Step 3: Check BibTeX references before publishing
+  check-references:
+    name: check-references
+    needs: [scan-files, build-folder]
+    if: >-
+      always() &&
+      !cancelled() &&
+      needs.scan-files.result == 'success' &&
+      needs.scan-files.outputs.should_build == 'true' &&
+      (needs.build-folder.result == 'success' || needs.build-folder.result == 'skipped') &&
+      inputs.check_references
+    runs-on: ubuntu-latest
+    env:
+      GIT_DEFAULT_HASH: ${{ needs.scan-files.outputs.git_object_format }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+
+      - name: Check BibTeX references (DOI & URL presence and accessibility)
+        uses: DawanNguyen/aivn-common-action-flows/actions/check-references@v1
+        with:
+          target-folders-json: ${{ needs.scan-files.outputs.target_folders }}
+
+  # Step 4: Convert affected LaTeX folder(s) into theme-neutral EPUB3 archives
+  build-epub:
+    name: build-epub
+    needs: [scan-files, build-folder, check-references]
+    if: >-
+      always() &&
+      !cancelled() &&
+      needs.scan-files.result == 'success' &&
+      needs.scan-files.outputs.should_build == 'true' &&
+      (needs.build-folder.result == 'success' || needs.build-folder.result == 'skipped') &&
+      (needs.check-references.result == 'success' || needs.check-references.result == 'skipped')
+    runs-on: ubuntu-latest
+    env:
+      GIT_DEFAULT_HASH: ${{ needs.scan-files.outputs.git_object_format }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+
+      - name: Convert LaTeX folder(s) to EPUB3
+        uses: DawanNguyen/aivn-common-action-flows/actions/build-epub@v1
+        with:
+          mode: build
+          target-folders-json: ${{ needs.scan-files.outputs.target_folders }}
+          branch-name: ${{ needs.scan-files.outputs.branch_name }}
+          export-root: ${{ inputs.export_root }}
+          export-layout: ${{ inputs.export_layout }}
+          math-mode: ${{ inputs.math_mode }}
+
+      - name: Upload built EPUBs for publish job
+        if: success()
+        uses: actions/upload-artifact@v6
+        with:
+          name: latex-built-epubs
+          path: .ci-artifacts/epubs/
+          if-no-files-found: ignore
+          retention-days: 1
+
+      - name: Clean EPUB build workspace
+        if: always()
+        uses: DawanNguyen/aivn-common-action-flows/actions/build-epub@v1
+        with:
+          mode: cleanup
+
+  # Step 5: Publish compiled EPUBs into `export_root/` on `target_branch` (preserving existing HTML/CSS/JS and PDFs)
+  publish-epub:
+    name: publish-epub
+    needs: [scan-files, build-epub]
+    if: >-
+      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') &&
+      github.ref == format('refs/heads/{0}', inputs.allowed_branch) &&
+      needs.build-epub.result == 'success'
+    runs-on: ubuntu-latest
+    env:
+      GIT_DEFAULT_HASH: ${{ needs.scan-files.outputs.git_object_format }}
+    permissions:
+      contents: write
+    steps:
+      - name: Download built EPUBs artifact
+        uses: actions/download-artifact@v7
+        with:
+          name: latex-built-epubs
+          path: .ci-downloaded-epubs
+
+      - name: Publish EPUBs to target branch
+        uses: DawanNguyen/aivn-common-action-flows/actions/publish-epub@v1
+        with:
+          source-dir: .ci-downloaded-epubs
+          target-branch: ${{ inputs.target_branch }}
+          export-root: ${{ inputs.export_root }}
+          allowed-branch: ${{ inputs.allowed_branch }}
+          current-branch: ${{ needs.scan-files.outputs.branch_name }}
+          source-sha: ${{ needs.scan-files.outputs.checkout_ref }}
+          generate-manifest: ${{ inputs.generate_manifest }}
+          manifest-filename: ${{ inputs.manifest_filename }}
+          dry-run: ${{ inputs.dry_run }}
+          github-token: ${{ secrets.PUBLISH_EPUB_TOKEN || github.token }}
+          repository: ${{ github.repository }}
+          server-url: ${{ github.server_url }}
+          work-dir: .ci-publish-epub-repo
+
+      - name: Clean publish staging files
+        if: always()
+        run: |
+          rm -rf .ci-downloaded-epubs .ci-publish-epub-repo

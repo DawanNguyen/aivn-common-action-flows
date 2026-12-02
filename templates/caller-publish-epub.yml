@@ -1,0 +1,50 @@
+# Copy this file to `.github/workflows/publish-epub.yml` in any LaTeX repository.
+# - On push to `master` (or `main`): builds modified `.tex` folders into EPUB3 and saves them to `build/` on `page`.
+# - On manual run: select a defined project from `project_name` (supports `dry_run: true` to test without pushing).
+# Existing HTML, CSS, JS, PDFs (`manifest.json`), and other files on `page` are preserved untouched.
+name: publish-epub
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+    inputs:
+      project_name:
+        description: "Defined project to build and publish as EPUB (manual run only)"
+        required: true
+        type: choice
+        options:
+          - paper
+      dry_run:
+        description: "Build and stage EPUBs without pushing to the target branch"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-epub-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish-epub:
+    name: publish-epub
+    if: github.ref == 'refs/heads/master'
+    uses: DawanNguyen/aivn-common-action-flows/.github/workflows/publish-epub.yml@v1
+    with:
+      build_folder: ${{ github.event_name == 'workflow_dispatch' && (inputs.project_name == 'paper' && 'docs/paper' || '') || '' }}
+      target_branch: page
+      allowed_branch: master
+      export_root: build
+      export_layout: mirror
+      generate_manifest: true
+      manifest_filename: epub-manifest.json
+      validate_latex: true
+      strict_warnings: true
+      block_ai_folders: true
+      check_references: true
+      math_mode: mathml
+      dry_run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
+    secrets: inherit

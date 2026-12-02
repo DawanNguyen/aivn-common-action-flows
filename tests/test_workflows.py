@@ -220,6 +220,59 @@ class TestWorkflowAndActionYaml(unittest.TestCase):
         self.assertEqual(caller_job["with"]["export_layout"], "mirror")
         self.assertEqual(caller_job["secrets"], "inherit")
 
+    def test_reusable_publish_epub_dag_and_template(self):
+        wf = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "publish-epub.yml").read_text(encoding="utf-8"))
+        self.assertIn("workflow_call", wf[True])
+        wc_inputs = wf[True]["workflow_call"]["inputs"]
+        self.assertEqual(wc_inputs["target_branch"]["default"], "page")
+        self.assertEqual(wc_inputs["export_root"]["default"], "build")
+        self.assertEqual(wc_inputs["export_layout"]["default"], "mirror")
+        self.assertEqual(wc_inputs["manifest_filename"]["default"], "epub-manifest.json")
+        self.assertEqual(wc_inputs["math_mode"]["default"], "mathml")
+        self.assertIs(wc_inputs["generate_manifest"]["default"], True)
+        self.assertIs(wc_inputs["validate_latex"]["default"], True)
+        self.assertIn("PUBLISH_EPUB_TOKEN", wf[True]["workflow_call"]["secrets"])
+        self.assertEqual(wf["permissions"], {"contents": "read"})
+
+        jobs = wf["jobs"]
+        expected_jobs = ["scan-files", "build-folder", "check-references", "build-epub", "publish-epub"]
+        self.assertEqual(list(jobs.keys()), expected_jobs)
+        self.assertEqual([j["name"] for j in jobs.values()], expected_jobs)
+        dag = {k: v.get("needs", []) for k, v in jobs.items()}
+        self.assertEqual(
+            dag,
+            {
+                "scan-files": [],
+                "build-folder": ["scan-files"],
+                "check-references": ["scan-files", "build-folder"],
+                "build-epub": ["scan-files", "build-folder", "check-references"],
+                "publish-epub": ["scan-files", "build-epub"],
+            },
+        )
+        self.assertEqual(jobs["publish-epub"]["permissions"], {"contents": "write"})
+        for jname in ("build-folder", "check-references", "build-epub", "publish-epub"):
+            self.assertIn("GIT_DEFAULT_HASH", jobs[jname].get("env", {}))
+        for job in jobs.values():
+            for step in job.get("steps", []):
+                if str(step.get("uses", "")).startswith("actions/checkout@"):
+                    self.assertNotIn("ref", step.get("with", {}))
+        self.assertIn("refs/heads/main", jobs["scan-files"]["if"])
+        self.assertIn("refs/heads/master", jobs["scan-files"]["if"])
+        self.assertIn("refs/heads/main", jobs["publish-epub"]["if"])
+        self.assertIn("refs/heads/master", jobs["publish-epub"]["if"])
+
+        caller = yaml.safe_load((REPO_ROOT / "templates" / "caller-publish-epub.yml").read_text(encoding="utf-8"))
+        self.assertEqual(caller[True]["push"]["branches"], ["master"])
+        self.assertIn("project_name", caller[True]["workflow_dispatch"]["inputs"])
+        self.assertIn("dry_run", caller[True]["workflow_dispatch"]["inputs"])
+        self.assertEqual(caller["permissions"], {"contents": "write"})
+        caller_job = caller["jobs"]["publish-epub"]
+        self.assertIn("publish-epub.yml@v1", caller_job["uses"])
+        self.assertEqual(caller_job["with"]["target_branch"], "page")
+        self.assertEqual(caller_job["with"]["export_layout"], "mirror")
+        self.assertEqual(caller_job["with"]["manifest_filename"], "epub-manifest.json")
+        self.assertEqual(caller_job["secrets"], "inherit")
+
 
 if __name__ == "__main__":
     unittest.main()
