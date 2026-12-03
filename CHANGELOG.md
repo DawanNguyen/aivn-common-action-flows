@@ -8,6 +8,7 @@
 - Added SHA-256 object-format support in `actions/publish-pdf` (`git init --object-format=...`) and 64-character zero-SHA detection in `actions/detect-latex-changes`, while keeping `actions/sync-overleaf` isolated on SHA-1 for Overleaf remotes.
 
 ### Changed
+- Consolidated `.github/workflows/publish-pdf.yml` into a 2-node DAG (`validate-latex` → `publish-pdf`), combining `scan-files`, `build-folder`, and `check-references` into `validate-latex` (matching `publish-epub.yml` and `sync-overleaf.yml`).
 - Consolidated `.github/workflows/publish-epub.yml` into a 2-node DAG (`validate-latex` → `publish-epub`), combining `scan-files`, `build-folder`, and `check-references` into `validate-latex` (matching `sync-overleaf.yml`) and folding `build-epub` directly into `publish-epub`.
 - Enforced strict `main` / `master`-only source branch policy across both `publish-pdf` and `sync-overleaf` workflows, composite actions, and `test-sync-overleaf.yml` (rejecting empty or non-`main`/`master` values for `allowed_branch`).
 - Standardized job/node names across `validate-latex.yml`, `test-samples.yml`, and caller templates to kebab-case `action-name` format (`scan-files`, `build-folder`, `check-references`, `validate-latex`, `sync-overleaf`, `cleanup-merged-branch`), enforced by `tests/test_workflows.py`.

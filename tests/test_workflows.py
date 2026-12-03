@@ -176,29 +176,33 @@ class TestWorkflowAndActionYaml(unittest.TestCase):
         self.assertEqual(wf["permissions"], {"contents": "read"})
 
         jobs = wf["jobs"]
-        expected_jobs = ["scan-files", "build-folder", "check-references", "publish-pdf"]
+        expected_jobs = ["validate-latex", "publish-pdf"]
         self.assertEqual(list(jobs.keys()), expected_jobs)
         self.assertEqual([j["name"] for j in jobs.values()], expected_jobs)
         dag = {k: v.get("needs", []) for k, v in jobs.items()}
         self.assertEqual(
             dag,
             {
-                "scan-files": [],
-                "build-folder": ["scan-files"],
-                "check-references": ["build-folder"],
-                "publish-pdf": ["scan-files", "build-folder", "check-references"],
+                "validate-latex": [],
+                "publish-pdf": ["validate-latex"],
             },
         )
+        validate_uses = [str(step.get("uses", "")) for step in jobs["validate-latex"].get("steps", [])]
+        self.assertTrue(any("actions/detect-latex-changes@" in u for u in validate_uses))
+        self.assertTrue(any("actions/build-latex@" in u for u in validate_uses))
+        self.assertTrue(any("actions/check-references@" in u for u in validate_uses))
+        self.assertTrue(any(u.startswith("actions/upload-artifact@") for u in validate_uses))
+        publish_uses = [str(step.get("uses", "")) for step in jobs["publish-pdf"].get("steps", [])]
+        self.assertTrue(any(u.startswith("actions/download-artifact@") for u in publish_uses))
+        self.assertTrue(any("actions/publish-pdf@" in u for u in publish_uses))
         self.assertEqual(jobs["publish-pdf"]["permissions"], {"contents": "write"})
-        self.assertIn("GIT_DEFAULT_HASH", jobs["build-folder"].get("env", {}))
-        self.assertIn("GIT_DEFAULT_HASH", jobs["check-references"].get("env", {}))
         for job in jobs.values():
             for step in job.get("steps", []):
                 if str(step.get("uses", "")).startswith("actions/checkout@"):
                     self.assertNotIn("ref", step.get("with", {}))
         self.assertIn("GIT_DEFAULT_HASH", jobs["publish-pdf"].get("env", {}))
-        self.assertIn("refs/heads/main", jobs["scan-files"]["if"])
-        self.assertIn("refs/heads/master", jobs["scan-files"]["if"])
+        self.assertIn("refs/heads/main", jobs["validate-latex"]["if"])
+        self.assertIn("refs/heads/master", jobs["validate-latex"]["if"])
         self.assertIn("refs/heads/main", jobs["publish-pdf"]["if"])
         self.assertIn("refs/heads/master", jobs["publish-pdf"]["if"])
         self.assertFalse(
