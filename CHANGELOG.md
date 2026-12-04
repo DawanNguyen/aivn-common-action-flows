@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-05
+
 ### Fixed
 - Omitted explicit `ref: ${{ ...checkout_ref }}` on `actions/checkout@v5` steps in `validate-latex.yml` and `publish-pdf.yml` so `actions/checkout@v5` uses `github.ref` + `github.sha` natively instead of misclassifying 64-character SHA-256 commit hashes as branch/tag names.
 - Auto-detect SHA-256 Git repositories (64-character `github.sha`) and configure `GIT_DEFAULT_HASH=sha256` before `actions/checkout@v5` across `validate-latex.yml`, `publish-pdf.yml`, and `sync-overleaf.yml`, resolving `mismatched algorithms: client sha1; server sha256` failures.
