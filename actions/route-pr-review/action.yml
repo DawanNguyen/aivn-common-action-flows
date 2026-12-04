@@ -10,8 +10,9 @@ inputs:
     required: false
     default: ""
   event-payload-json:
-    description: JSON-encoded GitHub event payload (${{ toJson(github.event) }})
-    required: true
+    description: Optional JSON-encoded GitHub event payload (defaults to reading GITHUB_EVENT_PATH when empty)
+    required: false
+    default: ""
   repository:
     description: Base repository full name (owner/repo)
     required: true

@@ -455,15 +455,31 @@ def write_summary(decision: RoutingDecision) -> None:
             fh.write(text)
 
 
-def main() -> int:
-    raw_payload = os.environ.get("INPUT_EVENT_PAYLOAD_JSON", "{}").strip() or "{}"
-    try:
-        payload = json.loads(raw_payload)
-    except json.JSONDecodeError as exc:
-        raise SystemExit(f"ERROR: Failed to parse INPUT_EVENT_PAYLOAD_JSON: {exc}") from exc
+def load_event_payload() -> dict[str, Any]:
+    raw_payload = os.environ.get("INPUT_EVENT_PAYLOAD_JSON", "").strip()
+    if raw_payload:
+        try:
+            payload = json.loads(raw_payload)
+        except json.JSONDecodeError as exc:
+            raise SystemExit(f"ERROR: Failed to parse INPUT_EVENT_PAYLOAD_JSON: {exc}") from exc
+    else:
+        event_path = os.environ.get("GITHUB_EVENT_PATH", "").strip()
+        if event_path:
+            try:
+                with open(event_path, "r", encoding="utf-8") as fh:
+                    payload = json.load(fh)
+            except (OSError, json.JSONDecodeError) as exc:
+                raise SystemExit(f"ERROR: Failed to read GITHUB_EVENT_PATH `{event_path}`: {exc}") from exc
+        else:
+            payload = {}
 
     if not isinstance(payload, dict):
-        raise SystemExit("ERROR: INPUT_EVENT_PAYLOAD_JSON must decode to a JSON object.")
+        raise SystemExit("ERROR: Event payload must decode to a JSON object.")
+    return payload
+
+
+def main() -> int:
+    payload = load_event_payload()
 
     decision = evaluate_routing(
         event_name=os.environ.get("INPUT_EVENT_NAME", ""),

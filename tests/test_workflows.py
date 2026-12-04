@@ -31,6 +31,15 @@ class TestWorkflowAndActionYaml(unittest.TestCase):
                         job_id,
                         f"Job '{job_id}' in {path} must have name matching kebab-case action-name format",
                     )
+            if path.name == "action.yml":
+                for section in ("inputs", "outputs"):
+                    for field_name, field_cfg in (data.get(section) or {}).items():
+                        desc = str((field_cfg or {}).get("description", ""))
+                        self.assertNotIn(
+                            "${{",
+                            desc,
+                            f"Action metadata description for {section}.{field_name} in {path} must not contain expressions",
+                        )
 
     def test_reusable_validate_latex_dag(self):
         wf = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "validate-latex.yml").read_text(encoding="utf-8"))
