@@ -31,6 +31,15 @@ class TestWorkflowAndActionYaml(unittest.TestCase):
                         job_id,
                         f"Job '{job_id}' in {path} must have name matching kebab-case action-name format",
                     )
+            if path.name == "action.yml":
+                for section in ("inputs", "outputs"):
+                    for field_name, field_cfg in (data.get(section) or {}).items():
+                        desc = str((field_cfg or {}).get("description", ""))
+                        self.assertNotIn(
+                            "${{",
+                            desc,
+                            f"Action metadata description for {section}.{field_name} in {path} must not contain expressions",
+                        )
 
     def test_reusable_validate_latex_dag(self):
         wf = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "validate-latex.yml").read_text(encoding="utf-8"))
@@ -285,6 +294,110 @@ class TestWorkflowAndActionYaml(unittest.TestCase):
         self.assertEqual(caller_job["with"]["target_branch"], "page")
         self.assertEqual(caller_job["with"]["export_layout"], "mirror")
         self.assertEqual(caller_job["with"]["manifest_filename"], "epub-manifest.json")
+        self.assertEqual(caller_job["secrets"], "inherit")
+
+    def test_reusable_pr_summary_dag_and_template(self):
+        wf = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "pr-summary.yml").read_text(encoding="utf-8"))
+        self.assertIn("workflow_call", wf[True])
+        wc_inputs = wf[True]["workflow_call"]["inputs"]
+        self.assertEqual(wc_inputs["summary_model"]["default"], "gemini-3.5-flash-lite")
+        self.assertNotIn("neon_model", wc_inputs)
+        self.assertNotIn("hydrogen_model", wc_inputs)
+        self.assertNotIn("hydrogen_triggers", wc_inputs)
+        self.assertNotIn("canh_sat_triggers", wc_inputs)
+        self.assertEqual(wc_inputs["include_globs"]["default"], "*")
+        self.assertIs(wc_inputs["skip_drafts"]["default"], True)
+        self.assertIs(wc_inputs["allow_fork_prs"]["default"], False)
+        self.assertIn("GEMINI_API_KEY", wf[True]["workflow_call"]["secrets"])
+        self.assertEqual(wf["permissions"], {"contents": "read"})
+
+        jobs = wf["jobs"]
+        expected_jobs = ["route-review", "ai-review"]
+        self.assertEqual(list(jobs.keys()), expected_jobs)
+        self.assertEqual([j["name"] for j in jobs.values()], expected_jobs)
+        self.assertEqual(jobs["ai-review"]["needs"], ["route-review"])
+        self.assertEqual(jobs["ai-review"]["if"], "needs.route-review.outputs.should_run == 'true'")
+        self.assertEqual(
+            jobs["ai-review"]["permissions"],
+            {"contents": "read", "pull-requests": "write", "issues": "write"},
+        )
+        route_step = jobs["route-review"]["steps"][0]
+        self.assertIn("actions/route-pr-review@", str(route_step.get("uses", "")))
+        self.assertEqual(route_step["with"]["allowed-modes"], "summary")
+        review_uses = [str(step.get("uses", "")) for step in jobs["ai-review"].get("steps", [])]
+        self.assertTrue(any("actions/run-gemini-review@" in u for u in review_uses))
+
+        dogfood = yaml.safe_load(
+            (REPO_ROOT / ".github" / "workflows" / "auto-pr-summary.yml").read_text(encoding="utf-8")
+        )
+        self.assertNotIn("push", dogfood[True])
+        self.assertNotIn("issue_comment", dogfood[True])
+        self.assertEqual(dogfood[True]["pull_request"]["types"], ["opened", "synchronize", "ready_for_review", "reopened"])
+        self.assertEqual(list(dogfood["jobs"].keys()), ["route-review", "ai-review"])
+
+        caller = yaml.safe_load((REPO_ROOT / "templates" / "caller-pr-summary.yml").read_text(encoding="utf-8"))
+        self.assertNotIn("push", caller[True])
+        self.assertNotIn("issue_comment", caller[True])
+        self.assertNotIn("pull_request_review_comment", caller[True])
+        self.assertNotIn("pull_request_review", caller[True])
+        self.assertEqual(caller[True]["pull_request"]["types"], ["opened", "synchronize", "ready_for_review", "reopened"])
+        self.assertEqual(
+            caller["permissions"],
+            {"contents": "read", "pull-requests": "write", "issues": "write"},
+        )
+        caller_job = caller["jobs"]["pr-summary"]
+        self.assertIn("pr-summary.yml@v1", caller_job["uses"])
+        self.assertEqual(caller_job["with"]["summary_model"], "gemini-3.5-flash-lite")
+        self.assertNotIn("hydrogen_model", caller_job["with"])
+        self.assertNotIn("neon_model", caller_job["with"])
+        self.assertEqual(caller_job["secrets"], "inherit")
+
+    def test_reusable_canh_sat_chinh_ta_dag_and_template(self):
+        wf = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "canh-sat-chinh-ta.yml").read_text(encoding="utf-8"))
+        self.assertIn("workflow_call", wf[True])
+        wc_inputs = wf[True]["workflow_call"]["inputs"]
+        self.assertEqual(wc_inputs["hydrogen_model"]["default"], "gemini-4-hydrogen")
+        self.assertIn("@CanhSatChinhTa", wc_inputs["canh_sat_triggers"]["default"])
+        self.assertEqual(wc_inputs["slop_rules_file"]["default"], ".github/ai-slop-rules.md")
+        self.assertNotIn("hydrogen_triggers", wc_inputs)
+        self.assertNotIn("neon_model", wc_inputs)
+        self.assertIn("GEMINI_API_KEY", wf[True]["workflow_call"]["secrets"])
+        self.assertEqual(wf["permissions"], {"contents": "read"})
+
+        jobs = wf["jobs"]
+        expected_jobs = ["route-review", "ai-review"]
+        self.assertEqual(list(jobs.keys()), expected_jobs)
+        self.assertEqual([j["name"] for j in jobs.values()], expected_jobs)
+        self.assertEqual(jobs["ai-review"]["needs"], ["route-review"])
+        self.assertEqual(jobs["ai-review"]["if"], "needs.route-review.outputs.should_run == 'true'")
+        self.assertEqual(
+            jobs["ai-review"]["permissions"],
+            {"contents": "read", "pull-requests": "write", "issues": "write"},
+        )
+        route_step = jobs["route-review"]["steps"][0]
+        self.assertIn("actions/route-pr-review@", str(route_step.get("uses", "")))
+        self.assertEqual(route_step["with"]["allowed-modes"], "canh-sat-chinh-ta")
+
+        dogfood = yaml.safe_load(
+            (REPO_ROOT / ".github" / "workflows" / "auto-canh-sat-chinh-ta.yml").read_text(encoding="utf-8")
+        )
+        self.assertNotIn("push", dogfood[True])
+        self.assertNotIn("pull_request", dogfood[True])
+        self.assertEqual(dogfood[True]["issue_comment"]["types"], ["created"])
+        self.assertEqual(dogfood[True]["pull_request_review_comment"]["types"], ["created"])
+        self.assertEqual(dogfood[True]["pull_request_review"]["types"], ["submitted"])
+        self.assertEqual(list(dogfood["jobs"].keys()), ["route-review", "ai-review"])
+
+        caller = yaml.safe_load((REPO_ROOT / "templates" / "caller-canh-sat-chinh-ta.yml").read_text(encoding="utf-8"))
+        self.assertNotIn("push", caller[True])
+        self.assertNotIn("pull_request", caller[True])
+        self.assertEqual(caller[True]["issue_comment"]["types"], ["created"])
+        self.assertEqual(caller[True]["pull_request_review_comment"]["types"], ["created"])
+        self.assertEqual(caller[True]["pull_request_review"]["types"], ["submitted"])
+        caller_job = caller["jobs"]["canh-sat-chinh-ta"]
+        self.assertIn("canh-sat-chinh-ta.yml@v1", caller_job["uses"])
+        self.assertEqual(caller_job["with"]["hydrogen_model"], "gemini-4-hydrogen")
+        self.assertIn("@CanhSatChinhTa", caller_job["with"]["canh_sat_triggers"])
         self.assertEqual(caller_job["secrets"], "inherit")
 
 

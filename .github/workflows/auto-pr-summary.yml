@@ -1,0 +1,104 @@
+name: Auto PR Summary
+
+on:
+  pull_request:
+    types: [opened, synchronize, ready_for_review, reopened]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Pull request number to summarize"
+        required: true
+        type: string
+      reviewer_prompt:
+        description: "Optional focus instructions"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: auto-pr-summary-${{ github.event.pull_request.number || github.event.inputs.pr_number || github.run_id }}-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  route-review:
+    name: route-review
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.draft == false)
+    runs-on: ubuntu-latest
+    outputs:
+      should_run: ${{ steps.route.outputs.should-run }}
+      trigger_mode: ${{ steps.route.outputs.trigger-mode }}
+      model: ${{ steps.route.outputs.model }}
+      model_tier: ${{ steps.route.outputs.model-tier }}
+      hydrogen_mode: ${{ steps.route.outputs.hydrogen-mode }}
+      thinking_level: ${{ steps.route.outputs.thinking-level }}
+      pr_number: ${{ steps.route.outputs.pr-number }}
+      event_action: ${{ steps.route.outputs.event-action }}
+      before_sha: ${{ steps.route.outputs.before-sha }}
+      after_sha: ${{ steps.route.outputs.after-sha }}
+      reviewer_login: ${{ steps.route.outputs.reviewer-login }}
+      reviewer_prompt: ${{ steps.route.outputs.reviewer-prompt }}
+      comment_id: ${{ steps.route.outputs.comment-id }}
+      comment_kind: ${{ steps.route.outputs.comment-kind }}
+      comment_context: ${{ steps.route.outputs.comment-context }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+
+      - name: Route PR event to Flash-Lite summary
+        id: route
+        uses: ./actions/route-pr-review
+        with:
+          event-name: ${{ github.event_name }}
+          event-action: ${{ github.event.action }}
+          event-payload-json: ${{ toJson(github.event) }}
+          repository: ${{ github.repository }}
+          summary-model: gemini-3.5-flash-lite
+          allowed-modes: summary
+          manual-pr-number: ${{ github.event.inputs.pr_number || '' }}
+          manual-model: flash-lite
+          manual-prompt: ${{ github.event.inputs.reviewer_prompt || '' }}
+
+  ai-review:
+    name: ai-review
+    needs: [route-review]
+    if: needs.route-review.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+
+      - name: Run Gemini Flash-Lite PR Summary
+        uses: ./actions/run-gemini-review
+        with:
+          github-token: ${{ github.token }}
+          gemini-api-key: ${{ secrets.GEMINI_API_KEY }}
+          repository: ${{ github.repository }}
+          pr-number: ${{ needs.route-review.outputs.pr_number }}
+          trigger-mode: ${{ needs.route-review.outputs.trigger_mode }}
+          event-action: ${{ needs.route-review.outputs.event_action }}
+          before-sha: ${{ needs.route-review.outputs.before_sha }}
+          after-sha: ${{ needs.route-review.outputs.after_sha }}
+          model: ${{ needs.route-review.outputs.model }}
+          model-tier: ${{ needs.route-review.outputs.model-tier }}
+          hydrogen-mode: ${{ needs.route-review.outputs.hydrogen_mode }}
+          summary-model: gemini-3.5-flash-lite
+          thinking-level: ${{ needs.route-review.outputs.thinking_level }}
+          reviewer-login: ${{ needs.route-review.outputs.reviewer_login }}
+          reviewer-prompt: ${{ needs.route-review.outputs.reviewer_prompt }}
+          comment-id: ${{ needs.route-review.outputs.comment_id }}
+          comment-kind: ${{ needs.route-review.outputs.comment_kind }}
+          comment-context: ${{ needs.route-review.outputs.comment_context }}
+          api-url: ${{ github.api_url }}

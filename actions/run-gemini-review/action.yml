@@ -1,0 +1,183 @@
+name: Run Gemini PR Summary or CanhSatChinhTa
+description: Fetch PR context via GitHub API, call Gemini 3.5 Flash-Lite for PR summaries or Gemini 4 Hydrogen for CanhSatChinhTa, and post PR comments.
+
+inputs:
+  github-token:
+    description: GitHub token with contents:read and pull-requests:write / issues:write permissions
+    required: true
+  gemini-api-key:
+    description: Google AI API key (GEMINI_API_KEY)
+    required: false
+    default: ""
+  repository:
+    description: Base repository full name (owner/repo)
+    required: true
+  pr-number:
+    description: Pull request number
+    required: true
+  trigger-mode:
+    description: Trigger mode (pr-created, reviewer-mention, or manual)
+    required: true
+  event-action:
+    description: GitHub event action (opened, synchronize, ready_for_review, reopened, etc.)
+    required: false
+    default: ""
+  before-sha:
+    description: Previous PR head commit SHA on pull_request synchronize events
+    required: false
+    default: ""
+  after-sha:
+    description: Current PR head commit SHA
+    required: false
+    default: ""
+  model:
+    description: Google AI API model ID (gemini-3.5-flash-lite or gemini-4-hydrogen)
+    required: true
+  model-tier:
+    description: Friendly tier name (flash-lite or hydrogen)
+    required: false
+    default: "flash-lite"
+  hydrogen-mode:
+    description: Hydrogen command mode (canh-sat-chinh-ta or empty)
+    required: false
+    default: "canh-sat-chinh-ta"
+  summary-model:
+    description: Google AI API model ID enforced for automatic Case 1 PR summaries
+    required: false
+    default: "gemini-3.5-flash-lite"
+  thinking-level:
+    description: Gemini 4 thinking level (LOW, MEDIUM, HIGH, XHIGH)
+    required: false
+    default: "HIGH"
+  reviewer-login:
+    description: GitHub username who triggered the review
+    required: false
+    default: ""
+  reviewer-prompt:
+    description: Custom instructions or question extracted from reviewer mention
+    required: false
+    default: ""
+  comment-id:
+    description: Triggering comment ID (for adding an acknowledgement reaction)
+    required: false
+    default: ""
+  comment-kind:
+    description: Comment endpoint kind (issue_comment, review_comment, review, or none)
+    required: false
+    default: "none"
+  comment-context:
+    description: Extra file/line context from inline pull_request_review_comment
+    required: false
+    default: ""
+  allow-fork-prs:
+    description: Allow running on fork pull requests (keep false to protect API secrets)
+    required: false
+    default: "false"
+  max-diff-chars:
+    description: Maximum total diff characters sent to Gemini
+    required: false
+    default: "120000"
+  max-files:
+    description: Maximum number of changed files included in the review prompt
+    required: false
+    default: "60"
+  include-globs:
+    description: Comma-separated glob patterns choosing which PR files to include (empty or * = all)
+    required: false
+    default: "*"
+  exclude-globs:
+    description: Comma-separated glob patterns for files excluded from AI diff review and line counting
+    required: false
+    default: "*.lock,package-lock.json,pnpm-lock.yaml,yarn.lock,poetry.lock,uv.lock,*.min.js,*.min.css,*.pdf,*.epub,*.png,*.jpg,*.jpeg,*.gif,*.webp,*.ico,*.woff*,*.ttf"
+  context-files:
+    description: Optional comma-separated relative repo file paths outside the PR diff to include as read-only context
+    required: false
+    default: ""
+  summary-rules-file:
+    description: Optional relative path in base repo overriding the built-in ai-summary-rules.md
+    required: false
+    default: ".github/ai-summary-rules.md"
+  slop-rules-file:
+    description: Optional relative path in base repo overriding the built-in bilingual ai-slop-rules.md
+    required: false
+    default: ".github/ai-slop-rules.md"
+  repo-rules-file:
+    description: Optional relative path in base repo containing repository-specific AI review guidelines
+    required: false
+    default: ".github/ai-review-rules.md"
+  custom-instructions:
+    description: Optional extra review instructions passed from caller workflow
+    required: false
+    default: ""
+  review-language:
+    description: Language for the AI review output (e.g. English, Vietnamese)
+    required: false
+    default: "English"
+  api-url:
+    description: GitHub REST API base URL
+    required: false
+    default: "https://api.github.com"
+  gemini-api-base-url:
+    description: Google AI API base URL
+    required: false
+    default: "https://generativelanguage.googleapis.com/v1beta"
+  dry-run:
+    description: Evaluate and build prompt without calling Google AI API or posting PR comments
+    required: false
+    default: "false"
+
+outputs:
+  reviewed:
+    description: Whether a Gemini review/summary was posted (true/false)
+    value: ${{ steps.review.outputs.reviewed }}
+  comment-url:
+    description: URL of the posted or updated PR comment
+    value: ${{ steps.review.outputs.comment_url }}
+  model-used:
+    description: Google AI model ID actually used after line-count routing
+    value: ${{ steps.review.outputs.model_used }}
+  changed-lines:
+    description: Total additions + deletions counted across filtered reviewable PR files
+    value: ${{ steps.review.outputs.changed_lines }}
+
+runs:
+  using: composite
+  steps:
+    - name: Run Gemini PR Review
+      id: review
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        GEMINI_API_KEY: ${{ inputs.gemini-api-key }}
+        INPUT_REPOSITORY: ${{ inputs.repository }}
+        INPUT_PR_NUMBER: ${{ inputs.pr-number }}
+        INPUT_TRIGGER_MODE: ${{ inputs.trigger-mode }}
+        INPUT_EVENT_ACTION: ${{ inputs.event-action }}
+        INPUT_BEFORE_SHA: ${{ inputs.before-sha }}
+        INPUT_AFTER_SHA: ${{ inputs.after-sha }}
+        INPUT_MODEL: ${{ inputs.model }}
+        INPUT_MODEL_TIER: ${{ inputs.model-tier }}
+        INPUT_HYDROGEN_MODE: ${{ inputs.hydrogen-mode }}
+        INPUT_SUMMARY_MODEL: ${{ inputs.summary-model }}
+        INPUT_THINKING_LEVEL: ${{ inputs.thinking-level }}
+        INPUT_REVIEWER_LOGIN: ${{ inputs.reviewer-login }}
+        INPUT_REVIEWER_PROMPT: ${{ inputs.reviewer-prompt }}
+        INPUT_COMMENT_ID: ${{ inputs.comment-id }}
+        INPUT_COMMENT_KIND: ${{ inputs.comment-kind }}
+        INPUT_COMMENT_CONTEXT: ${{ inputs.comment-context }}
+        INPUT_ALLOW_FORK_PRS: ${{ inputs.allow-fork-prs }}
+        INPUT_MAX_DIFF_CHARS: ${{ inputs.max-diff-chars }}
+        INPUT_MAX_FILES: ${{ inputs.max-files }}
+        INPUT_INCLUDE_GLOBS: ${{ inputs.include-globs }}
+        INPUT_EXCLUDE_GLOBS: ${{ inputs.exclude-globs }}
+        INPUT_CONTEXT_FILES: ${{ inputs.context-files }}
+        INPUT_SUMMARY_RULES_FILE: ${{ inputs.summary-rules-file }}
+        INPUT_SLOP_RULES_FILE: ${{ inputs.slop-rules-file }}
+        INPUT_REPO_RULES_FILE: ${{ inputs.repo-rules-file }}
+        INPUT_CUSTOM_INSTRUCTIONS: ${{ inputs.custom-instructions }}
+        INPUT_REVIEW_LANGUAGE: ${{ inputs.review-language }}
+        INPUT_API_URL: ${{ inputs.api-url }}
+        INPUT_GEMINI_API_BASE_URL: ${{ inputs.gemini-api-base-url }}
+        INPUT_DRY_RUN: ${{ inputs.dry-run }}
+      run: |
+        python3 "${GITHUB_ACTION_PATH}/run_gemini_review.py"

@@ -23,6 +23,8 @@ Consumer repositories reference these flows via `uses: DawanNguyen/aivn-common-a
 | **Publish EPUB** | `.github/workflows/publish-epub.yml` | **`main`/`master`-only** deployment: validates LaTeX folders, converts them to theme-neutral EPUB3 (with MathML & BibTeX), and publishes EPUBs + `build/epub-manifest.json` to `page` while preserving site files and PDFs. | [docs/publish-epub.md](docs/publish-epub.md) | [templates/caller-publish-epub.yml](templates/caller-publish-epub.yml) |
 | **Sync Overleaf** | `.github/workflows/sync-overleaf.yml` | **`main`/`master`-only** deployment: runs `validate-latex` first, then bundles and syncs the selected project (plus `shared/latex/`) to Overleaf using secrets. | [docs/sync-overleaf.md](docs/sync-overleaf.md) | [templates/caller-sync-overleaf.yml](templates/caller-sync-overleaf.yml) |
 | **Cleanup Merged Branch** | `.github/workflows/cleanup-merged-branch.yml` | Automatically deletes a PR's dev branch after merge into `main`, with guards for fork PRs, unmerged PRs, and protected branches. | [docs/cleanup-merged-branch.md](docs/cleanup-merged-branch.md) | [templates/caller-cleanup-merged-branch.yml](templates/caller-cleanup-merged-branch.yml) |
+| **PR Summary** | `.github/workflows/pr-summary.yml` | Automated PR summary & cumulative commit `Change Log` via **Gemini 3.5 Flash-Lite** (`opened`, `synchronize`, `ready_for_review`, `reopened`), updating a single summary comment in place. | [docs/pr-summary.md](docs/pr-summary.md) | [templates/caller-pr-summary.yml](templates/caller-pr-summary.yml) |
+| **CanhSatChinhTa** | `.github/workflows/canh-sat-chinh-ta.yml` | On-demand `@CanhSatChinhTa` / `/canh-sat-chinh-ta` check via **Gemini 4 Hydrogen** (`thinking=HIGH`) for English/Vietnamese grammar and AI-slop terms ([docs/ai-slop-rules.md](docs/ai-slop-rules.md)). | [docs/canh-sat-chinh-ta.md](docs/canh-sat-chinh-ta.md) | [templates/caller-canh-sat-chinh-ta.yml](templates/caller-canh-sat-chinh-ta.yml) |
 
 ## Composite Actions
 
@@ -36,6 +38,8 @@ Consumer repositories reference these flows via `uses: DawanNguyen/aivn-common-a
 | **Publish EPUB** | [actions/publish-epub](actions/publish-epub/action.yml) | Commits and pushes compiled EPUB3 archives (plus `build/epub-manifest.json` with OPF metadata) to `page` without modifying site files or PDFs. |
 | **Sync Overleaf** | [actions/sync-overleaf](actions/sync-overleaf/action.yml) | Bundles clean LaTeX sources + `shared/latex` and pushes fast-forward to Overleaf `master`. |
 | **Delete Merged Branch** | [actions/delete-merged-branch](actions/delete-merged-branch/action.yml) | Safely deletes a merged PR's dev branch via GitHub REST API with protected-branch and fork guards. |
+| **Route PR Review** | [actions/route-pr-review](actions/route-pr-review/action.yml) | Evaluates PR summary events vs authorized `@CanhSatChinhTa` mention triggers. |
+| **Run Gemini Review** | [actions/run-gemini-review](actions/run-gemini-review/action.yml) | Fetches PR diffs via GitHub API, calls Gemini 3.5 Flash-Lite (`pr-summary`) or Gemini 4 Hydrogen (`@CanhSatChinhTa`), and posts PR comments. |
 
 ## Repository Layout
 
@@ -51,13 +55,17 @@ Consumer repositories reference these flows via `uses: DawanNguyen/aivn-common-a
 │   └── workflows/
 │       ├── ci.yml                        # Self-test workflow (unit tests + sample validation)
 │       ├── auto-cleanup-merged-branch.yml # Auto-deletes merged dev branches in this repo
+│       ├── auto-pr-summary.yml           # Dogfood PR summary flow in this repo
+│       ├── auto-canh-sat-chinh-ta.yml    # Dogfood @CanhSatChinhTa grammar & AI-slop flow in this repo
 │       ├── test-samples.yml              # Manual sample validation workflow
 │       ├── test-sync-overleaf.yml        # Manual CI -> Overleaf sync test workflow
 │       ├── validate-latex.yml            # Reusable LaTeX & reference validation flow
 │       ├── publish-pdf.yml               # Reusable LaTeX build & PDF-to-branch publish flow
 │       ├── publish-epub.yml              # Reusable LaTeX-to-EPUB3 build & publish flow
 │       ├── sync-overleaf.yml             # Reusable main-only Overleaf sync flow
-│       └── cleanup-merged-branch.yml     # Reusable post-merge dev branch cleanup flow
+│       ├── cleanup-merged-branch.yml     # Reusable post-merge dev branch cleanup flow
+│       ├── pr-summary.yml                # Reusable Flash-Lite PR summary flow
+│       └── canh-sat-chinh-ta.yml         # Reusable @CanhSatChinhTa Hydrogen check flow
 ├── actions/
 │   ├── detect-latex-changes/             # Change scanner, *main*.tex check & AI guard
 │   ├── build-latex/                      # Standalone/folder LaTeX check & cleanup
@@ -66,7 +74,9 @@ Consumer repositories reference these flows via `uses: DawanNguyen/aivn-common-a
 │   ├── publish-pdf/                      # Non-destructive PDF + manifest publisher for Pages branches
 │   ├── publish-epub/                     # Non-destructive EPUB + epub-manifest publisher for Pages branches
 │   ├── sync-overleaf/                    # Overleaf bundler & fast-forward Git sync
-│   └── delete-merged-branch/             # Guarded post-merge branch deletion action
+│   ├── delete-merged-branch/             # Guarded post-merge branch deletion action
+│   ├── route-pr-review/                  # PR summary & @CanhSatChinhTa command router
+│   └── run-gemini-review/                # Google AI API PR diff reviewer & commenter
 ├── samples/
 │   ├── README.md                         # Sample fixture usage guide
 │   ├── latex-valid/                      # Passing LaTeX + BibTeX sample project
@@ -78,6 +88,9 @@ Consumer repositories reference these flows via `uses: DawanNguyen/aivn-common-a
 │   ├── caller-publish-epub.yml           # Caller stub for publish-epub
 │   ├── caller-sync-overleaf.yml          # Caller stub for sync-overleaf
 │   ├── caller-cleanup-merged-branch.yml  # Caller stub for cleanup-merged-branch
+│   ├── caller-pr-summary.yml             # Caller stub for pr-summary
+│   ├── caller-canh-sat-chinh-ta.yml      # Caller stub for canh-sat-chinh-ta
+│   ├── ai-summary-rules.md               # Optional PR summary schema & anti-slop rules override
 │   └── gitignore-ai-folders.txt          # Ignore snippet for personal AI folders
 ├── tests/
 │   ├── test_detect_latex_changes.py
@@ -88,6 +101,8 @@ Consumer repositories reference these flows via `uses: DawanNguyen/aivn-common-a
 │   ├── test_publish_epub.py
 │   ├── test_sync_overleaf.py
 │   ├── test_delete_merged_branch.py
+│   ├── test_route_pr_review.py
+│   ├── test_run_gemini_review.py
 │   ├── test_samples.py
 │   └── test_workflows.py
 └── docs/
@@ -96,6 +111,9 @@ Consumer repositories reference these flows via `uses: DawanNguyen/aivn-common-a
     ├── publish-epub.md                   # Step-by-step reuse guide for publish-epub
     ├── sync-overleaf.md                  # Step-by-step reuse guide for sync-overleaf
     ├── cleanup-merged-branch.md          # Step-by-step reuse guide for cleanup-merged-branch
+    ├── pr-summary.md                     # Flow rules & reuse guide for pr-summary
+    ├── canh-sat-chinh-ta.md              # Flow rules & reuse guide for @CanhSatChinhTa
+    ├── ai-slop-rules.md                  # Bilingual (EN/VI) AI-slop & grammar rules for @CanhSatChinhTa
     └── versioning.md                     # Tagging (v1 / v1.x.y) & release policy
 ```
 

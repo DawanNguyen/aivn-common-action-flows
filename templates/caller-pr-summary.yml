@@ -1,0 +1,48 @@
+# Copy this file to `.github/workflows/pr-summary.yml` in any repository.
+# Requires repository secret `GEMINI_API_KEY` (Google AI API).
+# Posts and updates the pull request summary and commit Change Log using `gemini-3.5-flash-lite`.
+name: pr-summary
+
+on:
+  pull_request:
+    types: [opened, synchronize, ready_for_review, reopened]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Pull request number to summarize"
+        required: true
+        type: string
+      reviewer_prompt:
+        description: "Optional focus instructions"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: pr-summary-${{ github.event.pull_request.number || github.event.inputs.pr_number || github.run_id }}-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  pr-summary:
+    name: pr-summary
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.draft == false)
+    uses: DawanNguyen/aivn-common-action-flows/.github/workflows/pr-summary.yml@v1
+    with:
+      summary_model: gemini-3.5-flash-lite
+      skip_drafts: true
+      skip_label: skip-ai-review
+      allow_fork_prs: false
+      include_globs: "*"
+      review_language: English
+      manual_pr_number: ${{ github.event.inputs.pr_number || '' }}
+      manual_prompt: ${{ github.event.inputs.reviewer_prompt || '' }}
+    secrets: inherit
