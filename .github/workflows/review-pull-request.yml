@@ -1,0 +1,230 @@
+name: Reusable AI Pull Request Review
+
+on:
+  workflow_call:
+    inputs:
+      small_pr_model:
+        description: "Google AI API model ID for Case 1 PR summaries under small_pr_line_threshold lines"
+        required: false
+        default: "gemini-3.5-flash-lite"
+        type: string
+      small_pr_line_threshold:
+        description: "Filtered changed-line threshold (additions + deletions) switching Case 1 summary from flash-lite to Hydrogen"
+        required: false
+        default: 150
+        type: number
+      hydrogen_model:
+        description: "Google AI API model ID for Gemini 4 Hydrogen (PR summaries >= threshold and Hydrogen mentions)"
+        required: false
+        default: "gemini-4-hydrogen"
+        type: string
+      neon_model:
+        description: "Google AI API model ID for Gemini 4 Neon (triggered ONLY when explicitly required by a reviewer)"
+        required: false
+        default: "gemini-4-neon"
+        type: string
+      hydrogen_triggers:
+        description: "Comma-separated mention tokens or commands that invoke Gemini 4 Hydrogen"
+        required: false
+        default: "@hydrogen,@gemini-hydrogen,/review,/ai-review"
+        type: string
+      neon_triggers:
+        description: "Comma-separated mention tokens or commands that invoke Gemini 4 Neon"
+        required: false
+        default: "@neon,@gemini-neon,/review-neon,/deep-review"
+        type: string
+      allowed_associations:
+        description: "Comma-separated GitHub author_association values permitted to trigger mention reviews"
+        required: false
+        default: "OWNER,MEMBER,COLLABORATOR"
+        type: string
+      skip_drafts:
+        description: "Skip automatic PR-creation summaries while a PR is a draft"
+        required: false
+        default: true
+        type: boolean
+      skip_label:
+        description: "PR label that opts out of automatic PR-creation summaries"
+        required: false
+        default: "skip-ai-review"
+        type: string
+      allow_fork_prs:
+        description: "Allow AI review on fork PRs (keep false to protect GEMINI_API_KEY)"
+        required: false
+        default: false
+        type: boolean
+      auto_thinking_level:
+        description: "Thinking level for Gemini 4 Hydrogen when summarizing large PRs (LOW, MEDIUM, HIGH, XHIGH)"
+        required: false
+        default: "MEDIUM"
+        type: string
+      hydrogen_thinking_level:
+        description: "Thinking level for reviewer-called Hydrogen reviews (LOW, MEDIUM, HIGH, XHIGH)"
+        required: false
+        default: "HIGH"
+        type: string
+      neon_thinking_level:
+        description: "Thinking level for reviewer-required Neon reviews (LOW, MEDIUM, HIGH, XHIGH)"
+        required: false
+        default: "HIGH"
+        type: string
+      max_diff_chars:
+        description: "Maximum total diff characters passed to the Gemini model"
+        required: false
+        default: 120000
+        type: number
+      max_files:
+        description: "Maximum number of changed files included in the review prompt"
+        required: false
+        default: 60
+        type: number
+      include_globs:
+        description: "Comma-separated glob patterns choosing which PR files to review and count (* = all)"
+        required: false
+        default: "*"
+        type: string
+      exclude_globs:
+        description: "Comma-separated glob patterns for files excluded from AI diff review and line counting"
+        required: false
+        default: "*.lock,package-lock.json,pnpm-lock.yaml,yarn.lock,poetry.lock,uv.lock,*.min.js,*.min.css,*.pdf,*.epub,*.png,*.jpg,*.jpeg,*.gif,*.webp,*.ico,*.woff*,*.ttf"
+        type: string
+      context_files:
+        description: "Optional comma-separated relative repo files outside the PR diff included as read-only context"
+        required: false
+        default: ""
+        type: string
+      summary_rules_file:
+        description: "Optional relative repo file overriding the built-in ai-summary-rules.md"
+        required: false
+        default: ".github/ai-summary-rules.md"
+        type: string
+      repo_rules_file:
+        description: "Optional relative file path in the repo containing custom AI review guidelines"
+        required: false
+        default: ".github/ai-review-rules.md"
+        type: string
+      custom_instructions:
+        description: "Optional extra instructions appended to the AI reviewer system prompt"
+        required: false
+        default: ""
+        type: string
+      review_language:
+        description: "Language used for the posted PR summary or review (e.g. English, Vietnamese)"
+        required: false
+        default: "English"
+        type: string
+      manual_pr_number:
+        description: "PR number when invoked manually via workflow_dispatch"
+        required: false
+        default: ""
+        type: string
+      manual_model:
+        description: "Model tier when invoked manually via workflow_dispatch (flash-lite, hydrogen, or neon)"
+        required: false
+        default: "hydrogen"
+        type: string
+      manual_prompt:
+        description: "Optional focus prompt when invoked manually via workflow_dispatch"
+        required: false
+        default: ""
+        type: string
+      dry_run:
+        description: "Evaluate rules and prepare diff prompt without calling Gemini API or commenting"
+        required: false
+        default: false
+        type: boolean
+    secrets:
+      GEMINI_API_KEY:
+        description: "Google AI API key used to call Gemini 3.5 Flash-Lite, Gemini 4 Hydrogen, and Gemini 4 Neon"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  route-review:
+    name: route-review
+    runs-on: ubuntu-latest
+    outputs:
+      should_run: ${{ steps.route.outputs.should-run }}
+      trigger_mode: ${{ steps.route.outputs.trigger-mode }}
+      model: ${{ steps.route.outputs.model }}
+      model_tier: ${{ steps.route.outputs.model-tier }}
+      thinking_level: ${{ steps.route.outputs.thinking-level }}
+      pr_number: ${{ steps.route.outputs.pr-number }}
+      reviewer_login: ${{ steps.route.outputs.reviewer-login }}
+      reviewer_prompt: ${{ steps.route.outputs.reviewer-prompt }}
+      comment_id: ${{ steps.route.outputs.comment-id }}
+      comment_kind: ${{ steps.route.outputs.comment-kind }}
+      comment_context: ${{ steps.route.outputs.comment-context }}
+    steps:
+      - name: Route PR event to Flash-Lite, Hydrogen, or Neon
+        id: route
+        uses: DawanNguyen/aivn-common-action-flows/actions/route-pr-review@v1
+        with:
+          event-name: ${{ github.event_name }}
+          event-action: ${{ github.event.action }}
+          event-payload-json: ${{ toJson(github.event) }}
+          repository: ${{ github.repository }}
+          small-pr-model: ${{ inputs.small_pr_model }}
+          hydrogen-model: ${{ inputs.hydrogen_model }}
+          neon-model: ${{ inputs.neon_model }}
+          hydrogen-triggers: ${{ inputs.hydrogen_triggers }}
+          neon-triggers: ${{ inputs.neon_triggers }}
+          allowed-associations: ${{ inputs.allowed_associations }}
+          skip-drafts: ${{ inputs.skip_drafts }}
+          skip-label: ${{ inputs.skip_label }}
+          allow-fork-prs: ${{ inputs.allow_fork_prs }}
+          auto-thinking-level: ${{ inputs.auto_thinking_level }}
+          hydrogen-thinking-level: ${{ inputs.hydrogen_thinking_level }}
+          neon-thinking-level: ${{ inputs.neon_thinking_level }}
+          manual-pr-number: ${{ inputs.manual_pr_number }}
+          manual-model: ${{ inputs.manual_model }}
+          manual-prompt: ${{ inputs.manual_prompt }}
+
+  ai-review:
+    name: ai-review
+    needs: [route-review]
+    if: needs.route-review.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    steps:
+      - name: Checkout base repository for optional review and summary rules
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+
+      - name: Run Gemini AI PR Summary or Review
+        uses: DawanNguyen/aivn-common-action-flows/actions/run-gemini-review@v1
+        with:
+          github-token: ${{ github.token }}
+          gemini-api-key: ${{ secrets.GEMINI_API_KEY }}
+          repository: ${{ github.repository }}
+          pr-number: ${{ needs.route-review.outputs.pr_number }}
+          trigger-mode: ${{ needs.route-review.outputs.trigger_mode }}
+          model: ${{ needs.route-review.outputs.model }}
+          model-tier: ${{ needs.route-review.outputs.model_tier }}
+          small-pr-model: ${{ inputs.small_pr_model }}
+          large-pr-model: ${{ inputs.hydrogen_model }}
+          small-pr-line-threshold: ${{ inputs.small_pr_line_threshold }}
+          thinking-level: ${{ needs.route-review.outputs.thinking_level }}
+          reviewer-login: ${{ needs.route-review.outputs.reviewer_login }}
+          reviewer-prompt: ${{ needs.route-review.outputs.reviewer_prompt }}
+          comment-id: ${{ needs.route-review.outputs.comment_id }}
+          comment-kind: ${{ needs.route-review.outputs.comment_kind }}
+          comment-context: ${{ needs.route-review.outputs.comment_context }}
+          allow-fork-prs: ${{ inputs.allow_fork_prs }}
+          max-diff-chars: ${{ inputs.max_diff_chars }}
+          max-files: ${{ inputs.max_files }}
+          include-globs: ${{ inputs.include_globs }}
+          exclude-globs: ${{ inputs.exclude_globs }}
+          context-files: ${{ inputs.context_files }}
+          summary-rules-file: ${{ inputs.summary_rules_file }}
+          repo-rules-file: ${{ inputs.repo_rules_file }}
+          custom-instructions: ${{ inputs.custom_instructions }}
+          review-language: ${{ inputs.review_language }}
+          api-url: ${{ github.api_url }}
+          dry-run: ${{ inputs.dry_run }}

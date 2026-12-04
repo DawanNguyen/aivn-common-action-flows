@@ -1,0 +1,245 @@
+import importlib.util
+import pathlib
+import sys
+import unittest
+
+REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
+SCRIPT_PATH = REPO_ROOT / "actions" / "route-pr-review" / "route_pr_review.py"
+
+
+def load_module():
+    spec = importlib.util.spec_from_file_location("route_pr_review", str(SCRIPT_PATH))
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["route_pr_review"] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+route_mod = load_module()
+
+REPO = "DawanNguyen/aivn-common-action-flows"
+
+
+class TestRoutePrReview(unittest.TestCase):
+    def test_case1_pr_created_always_routes_to_hydrogen(self):
+        payload = {
+            "pull_request": {
+                "number": 42,
+                "state": "open",
+                "draft": False,
+                "title": "Even if title says @neon, PR creation stays Hydrogen",
+                "user": {"login": "alice", "type": "User"},
+                "head": {"repo": {"full_name": REPO}},
+                "labels": [],
+            }
+        }
+        for action in ("opened", "ready_for_review", "reopened"):
+            decision = route_mod.evaluate_routing(
+                event_name="pull_request",
+                event_action=action,
+                payload=payload,
+                repository=REPO,
+            )
+            self.assertTrue(decision.should_run)
+            self.assertEqual(decision.trigger_mode, "pr-created")
+            self.assertEqual(decision.model, "auto")
+            self.assertEqual(decision.model_tier, "auto")
+            self.assertEqual(decision.thinking_level, "MEDIUM")
+            self.assertEqual(decision.pr_number, "42")
+
+        # synchronize / labeled should NOT trigger Case 1
+        decision_sync = route_mod.evaluate_routing(
+            event_name="pull_request",
+            event_action="synchronize",
+            payload=payload,
+            repository=REPO,
+        )
+        self.assertFalse(decision_sync.should_run)
+
+    def test_case1_skips_draft_fork_bot_and_opt_out_label(self):
+        base_pr = {
+            "number": 10,
+            "state": "open",
+            "draft": False,
+            "user": {"login": "alice", "type": "User"},
+            "head": {"repo": {"full_name": REPO}},
+            "labels": [],
+        }
+
+        draft = route_mod.evaluate_routing(
+            event_name="pull_request",
+            event_action="opened",
+            payload={"pull_request": {**base_pr, "draft": True}},
+            repository=REPO,
+        )
+        self.assertFalse(draft.should_run)
+        self.assertIn("draft", draft.reason)
+
+        fork = route_mod.evaluate_routing(
+            event_name="pull_request",
+            event_action="opened",
+            payload={"pull_request": {**base_pr, "head": {"repo": {"full_name": "external/fork"}}}},
+            repository=REPO,
+        )
+        self.assertFalse(fork.should_run)
+        self.assertIn("fork", fork.reason)
+
+        bot = route_mod.evaluate_routing(
+            event_name="pull_request",
+            event_action="opened",
+            payload={"pull_request": {**base_pr, "user": {"login": "dependabot[bot]", "type": "Bot"}}},
+            repository=REPO,
+        )
+        self.assertFalse(bot.should_run)
+        self.assertIn("bot", bot.reason)
+
+        labeled = route_mod.evaluate_routing(
+            event_name="pull_request",
+            event_action="opened",
+            payload={"pull_request": {**base_pr, "labels": [{"name": "skip-ai-review"}]}},
+            repository=REPO,
+        )
+        self.assertFalse(labeled.should_run)
+        self.assertIn("opt-out label", labeled.reason)
+
+    def test_case2_mention_routing_hydrogen_vs_neon_and_precedence(self):
+        def make_comment(body: str, *, assoc: str = "MEMBER", user_type: str = "User", is_pr: bool = True):
+            issue = {"number": 77, "state": "open"}
+            if is_pr:
+                issue["pull_request"] = {"url": "https://api.github.com/repos/x/y/pulls/77"}
+            return {
+                "issue": issue,
+                "comment": {
+                    "id": 9001,
+                    "body": body,
+                    "author_association": assoc,
+                    "user": {"login": "reviewer1", "type": user_type},
+                },
+            }
+
+        # Hydrogen call
+        d_h = route_mod.evaluate_routing(
+            event_name="issue_comment",
+            event_action="created",
+            payload=make_comment("@hydrogen please check error handling"),
+            repository=REPO,
+        )
+        self.assertTrue(d_h.should_run)
+        self.assertEqual(d_h.trigger_mode, "reviewer-mention")
+        self.assertEqual(d_h.model, "gemini-4-hydrogen")
+        self.assertEqual(d_h.model_tier, "hydrogen")
+        self.assertEqual(d_h.reviewer_prompt, "please check error handling")
+        self.assertEqual(d_h.comment_kind, "issue_comment")
+
+        # Neon explicit call
+        d_n = route_mod.evaluate_routing(
+            event_name="issue_comment",
+            event_action="created",
+            payload=make_comment("/deep-review audit concurrency in worker.py"),
+            repository=REPO,
+        )
+        self.assertTrue(d_n.should_run)
+        self.assertEqual(d_n.model, "gemini-4-neon")
+        self.assertEqual(d_n.model_tier, "neon")
+        self.assertEqual(d_n.reviewer_prompt, "audit concurrency in worker.py")
+
+        # `/ai-review neon` subcommand
+        d_sub = route_mod.evaluate_routing(
+            event_name="issue_comment",
+            event_action="created",
+            payload=make_comment("/ai-review neon check API security"),
+            repository=REPO,
+        )
+        self.assertTrue(d_sub.should_run)
+        self.assertEqual(d_sub.model, "gemini-4-neon")
+        self.assertEqual(d_sub.reviewer_prompt, "check API security")
+
+        # Dual mention -> Neon wins precedence
+        d_both = route_mod.evaluate_routing(
+            event_name="issue_comment",
+            event_action="created",
+            payload=make_comment("@hydrogen was fast, now @neon please verify invariants"),
+            repository=REPO,
+        )
+        self.assertTrue(d_both.should_run)
+        self.assertEqual(d_both.model, "gemini-4-neon")
+
+        # Plain discussion -> ignored
+        d_plain = route_mod.evaluate_routing(
+            event_name="issue_comment",
+            event_action="created",
+            payload=make_comment("LGTM, merging after CI passes!"),
+            repository=REPO,
+        )
+        self.assertFalse(d_plain.should_run)
+
+        # Inline code mention -> ignored
+        d_code = route_mod.evaluate_routing(
+            event_name="issue_comment",
+            event_action="created",
+            payload=make_comment("Remember you can type `@neon` if needed."),
+            repository=REPO,
+        )
+        self.assertFalse(d_code.should_run)
+
+        # Unauthorized commenter -> blocked
+        d_unauth = route_mod.evaluate_routing(
+            event_name="issue_comment",
+            event_action="created",
+            payload=make_comment("@neon run review", assoc="NONE"),
+            repository=REPO,
+        )
+        self.assertFalse(d_unauth.should_run)
+        self.assertIn("association", d_unauth.reason)
+
+        # Non-PR issue -> skipped
+        d_issue = route_mod.evaluate_routing(
+            event_name="issue_comment",
+            event_action="created",
+            payload=make_comment("@hydrogen hello", is_pr=False),
+            repository=REPO,
+        )
+        self.assertFalse(d_issue.should_run)
+
+        # Self-marker loop guard -> skipped
+        d_loop = route_mod.evaluate_routing(
+            event_name="issue_comment",
+            event_action="created",
+            payload=make_comment("<!-- aivn-ai-review:auto-hydrogen -->\nMention @neon for deep review"),
+            repository=REPO,
+        )
+        self.assertFalse(d_loop.should_run)
+        self.assertIn("loop guard", d_loop.reason)
+
+    def test_inline_review_comment_captures_file_and_line_context(self):
+        payload = {
+            "pull_request": {
+                "number": 88,
+                "state": "open",
+                "head": {"repo": {"full_name": REPO}},
+            },
+            "comment": {
+                "id": 555,
+                "body": "@neon is this lock safe?",
+                "path": "src/cache.py",
+                "line": 42,
+                "diff_hunk": "@@ -40,3 +40,4 @@\n+with lock:\n+    update()",
+                "author_association": "OWNER",
+                "user": {"login": "lead", "type": "User"},
+            },
+        }
+        decision = route_mod.evaluate_routing(
+            event_name="pull_request_review_comment",
+            event_action="created",
+            payload=payload,
+            repository=REPO,
+        )
+        self.assertTrue(decision.should_run)
+        self.assertEqual(decision.model, "gemini-4-neon")
+        self.assertEqual(decision.comment_kind, "review_comment")
+        self.assertIn("src/cache.py:42", decision.comment_context)
+        self.assertIn("with lock:", decision.comment_context)
+
+
+if __name__ == "__main__":
+    unittest.main()

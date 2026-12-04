@@ -1,0 +1,144 @@
+name: Route Pull Request AI Review
+description: Evaluate trigger rules, authorization, and mention syntax to route PR reviews to Gemini 4 Hydrogen or Gemini 4 Neon.
+
+inputs:
+  event-name:
+    description: GitHub event name (pull_request, issue_comment, pull_request_review_comment, pull_request_review, workflow_dispatch)
+    required: true
+  event-action:
+    description: GitHub event action (opened, ready_for_review, reopened, created, submitted, etc.)
+    required: false
+    default: ""
+  event-payload-json:
+    description: JSON-encoded GitHub event payload (${{ toJson(github.event) }})
+    required: true
+  repository:
+    description: Base repository full name (owner/repo)
+    required: true
+  small-pr-model:
+    description: Google AI API model ID for small PR summaries (< 150 reviewable lines)
+    required: false
+    default: "gemini-3.5-flash-lite"
+  hydrogen-model:
+    description: Google AI API model ID for Gemini 4 Hydrogen (large PR summaries >= 150 lines and Hydrogen mentions)
+    required: false
+    default: "gemini-4-hydrogen"
+  neon-model:
+    description: Google AI API model ID for Gemini 4 Neon
+    required: false
+    default: "gemini-4-neon"
+  hydrogen-triggers:
+    description: Comma-separated mention tokens or commands that invoke Gemini 4 Hydrogen
+    required: false
+    default: "@hydrogen,@gemini-hydrogen,/review,/ai-review"
+  neon-triggers:
+    description: Comma-separated mention tokens or commands that invoke Gemini 4 Neon
+    required: false
+    default: "@neon,@gemini-neon,/review-neon,/deep-review"
+  allowed-associations:
+    description: Comma-separated GitHub author_association values permitted to invoke mention reviews
+    required: false
+    default: "OWNER,MEMBER,COLLABORATOR"
+  skip-drafts:
+    description: Skip automatic PR-creation reviews on draft pull requests
+    required: false
+    default: "true"
+  skip-label:
+    description: Pull request label name that opts out of automatic PR-creation reviews
+    required: false
+    default: "skip-ai-review"
+  allow-fork-prs:
+    description: Allow running on fork pull requests (keep false to protect API secrets)
+    required: false
+    default: "false"
+  auto-thinking-level:
+    description: Thinking level for automatic PR-creation reviews (LOW, MEDIUM, HIGH, XHIGH)
+    required: false
+    default: "MEDIUM"
+  hydrogen-thinking-level:
+    description: Thinking level for reviewer-mentioned Hydrogen reviews (LOW, MEDIUM, HIGH, XHIGH)
+    required: false
+    default: "HIGH"
+  neon-thinking-level:
+    description: Thinking level for reviewer-required Neon reviews (LOW, MEDIUM, HIGH, XHIGH)
+    required: false
+    default: "HIGH"
+  manual-pr-number:
+    description: PR number when invoked via workflow_dispatch
+    required: false
+    default: ""
+  manual-model:
+    description: Model tier when invoked via workflow_dispatch (flash-lite, hydrogen, or neon)
+    required: false
+    default: "hydrogen"
+  manual-prompt:
+    description: Optional focus prompt when invoked via workflow_dispatch
+    required: false
+    default: ""
+
+outputs:
+  should-run:
+    description: Whether an AI review should run (true/false)
+    value: ${{ steps.route.outputs.should_run }}
+  trigger-mode:
+    description: Trigger category (pr-created, reviewer-mention, manual, or skipped)
+    value: ${{ steps.route.outputs.trigger_mode }}
+  model:
+    description: Selected Google AI API model ID (gemini-4-hydrogen or gemini-4-neon)
+    value: ${{ steps.route.outputs.model }}
+  model-tier:
+    description: Friendly tier name (hydrogen or neon)
+    value: ${{ steps.route.outputs.model_tier }}
+  thinking-level:
+    description: Configured thinking level (LOW, MEDIUM, HIGH, XHIGH)
+    value: ${{ steps.route.outputs.thinking_level }}
+  pr-number:
+    description: Target pull request number
+    value: ${{ steps.route.outputs.pr_number }}
+  reviewer-login:
+    description: GitHub username who triggered the review
+    value: ${{ steps.route.outputs.reviewer_login }}
+  reviewer-prompt:
+    description: Extracted reviewer instructions or question (empty for auto PR review)
+    value: ${{ steps.route.outputs.reviewer_prompt }}
+  comment-id:
+    description: Triggering comment ID if triggered by a comment
+    value: ${{ steps.route.outputs.comment_id }}
+  comment-kind:
+    description: Comment endpoint kind (issue_comment, review_comment, review, or none)
+    value: ${{ steps.route.outputs.comment_kind }}
+  comment-context:
+    description: Extra file/line context from inline pull_request_review_comment
+    value: ${{ steps.route.outputs.comment_context }}
+  reason:
+    description: Human-readable routing decision
+    value: ${{ steps.route.outputs.reason }}
+
+runs:
+  using: composite
+  steps:
+    - name: Evaluate AI PR review routing rules
+      id: route
+      shell: bash
+      env:
+        INPUT_EVENT_NAME: ${{ inputs.event-name }}
+        INPUT_EVENT_ACTION: ${{ inputs.event-action }}
+        INPUT_EVENT_PAYLOAD_JSON: ${{ inputs.event-payload-json }}
+        INPUT_REPOSITORY: ${{ inputs.repository }}
+        INPUT_SMALL_PR_MODEL: ${{ inputs.small-pr-model }}
+        INPUT_HYDROGEN_MODEL: ${{ inputs.hydrogen-model }}
+        INPUT_NEON_MODEL: ${{ inputs.neon-model }}
+        INPUT_HYDROGEN_TRIGGERS: ${{ inputs.hydrogen-triggers }}
+        INPUT_NEON_TRIGGERS: ${{ inputs.neon-triggers }}
+        INPUT_ALLOWED_ASSOCIATIONS: ${{ inputs.allowed-associations }}
+        INPUT_SKIP_DRAFTS: ${{ inputs.skip-drafts }}
+        INPUT_SKIP_LABEL: ${{ inputs.skip-label }}
+        INPUT_ALLOW_FORK_PRS: ${{ inputs.allow-fork-prs }}
+        INPUT_AUTO_THINKING_LEVEL: ${{ inputs.auto-thinking-level }}
+        INPUT_HYDROGEN_THINKING_LEVEL: ${{ inputs.hydrogen-thinking-level }}
+        INPUT_NEON_THINKING_LEVEL: ${{ inputs.neon-thinking-level }}
+        INPUT_MANUAL_PR_NUMBER: ${{ inputs.manual-pr-number }}
+        INPUT_MANUAL_MODEL: ${{ inputs.manual-model }}
+        INPUT_MANUAL_PROMPT: ${{ inputs.manual-prompt }}
+      run: |
+        python3 "${GITHUB_ACTION_PATH}/route_pr_review.py"
