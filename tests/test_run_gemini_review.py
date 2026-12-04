@@ -257,7 +257,7 @@ class TestRunGeminiReview(unittest.TestCase):
         self.assertEqual(changed_lines, 400)
         self.assertIn("#issuecomment-999", url)
 
-    def test_synchronize_push_summarizes_only_new_diff_and_appends_changelog(self):
+    def test_synchronize_push_updates_whole_pr_summary_and_appends_incremental_changelog(self):
         prior_changelog = [
             {
                 "sha": "1111111",
@@ -288,6 +288,25 @@ class TestRunGeminiReview(unittest.TestCase):
                         "head": {"ref": "feat/cache", "sha": "2222222222222222", "repo": {"full_name": "org/repo"}},
                     }
                 )
+            if method == "GET" and "/pulls/30/files" in url:
+                return 200, json.dumps(
+                    [
+                        {
+                            "filename": "src/cache.py",
+                            "status": "added",
+                            "additions": 20,
+                            "deletions": 0,
+                            "patch": "@@ -0,0 +1,2 @@\n+def get():\n+    return 1",
+                        },
+                        {
+                            "filename": "src/retry.py",
+                            "status": "added",
+                            "additions": 12,
+                            "deletions": 0,
+                            "patch": "@@ -0,0 +1,2 @@\n+def retry():\n+    return True",
+                        },
+                    ]
+                )
             if method == "GET" and "/compare/1111111111111111...2222222222222222" in url:
                 return 200, json.dumps(
                     {
@@ -310,18 +329,20 @@ class TestRunGeminiReview(unittest.TestCase):
             if method == "POST" and "models/gemini-3.5-flash-lite:generateContent" in url:
                 req_json = json.loads(body.decode("utf-8"))
                 user_text = req_json["contents"][0]["parts"][0]["text"]
+                self.assertIn("### Changed Files Diff", user_text)
+                self.assertIn("src/cache.py", user_text)
                 self.assertIn("src/retry.py", user_text)
-                self.assertNotIn("src/cache.py", user_text)
+                self.assertIn("### New Commits Diff (For Change Log Only)", user_text)
                 self.assertIn("`2222222` fix: add retry helper", user_text)
-                inc_summary = {
+                whole_summary = {
                     **SAMPLE_SUMMARY_JSON,
-                    "tldr": "Adds retry helper in src/retry.py.",
+                    "tldr": "Adds TTL cache and retry helper across src/cache.py and src/retry.py.",
                     "commit_changes": [
                         {"sha": "2222222", "summary": "Adds retry helper for transient errors."},
                     ],
                 }
                 return 200, json.dumps(
-                    {"candidates": [{"content": {"parts": [{"text": json.dumps(inc_summary)}]}}]}
+                    {"candidates": [{"content": {"parts": [{"text": json.dumps(whole_summary)}]}}]}
                 )
             if method == "PATCH" and url.endswith("/issues/comments/777"):
                 return 200, json.dumps({"html_url": "https://github.com/org/repo/pull/30#issuecomment-777"})
@@ -357,13 +378,14 @@ class TestRunGeminiReview(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertTrue(reviewed)
         self.assertEqual(model_used, "gemini-3.5-flash-lite")
-        self.assertEqual(changed_lines, 12)
-        self.assertFalse(any("/pulls/30/files" in c[1] for c in calls))
+        self.assertEqual(changed_lines, 32)
+        self.assertTrue(any("/pulls/30/files" in c[1] for c in calls))
         patch_calls = [c for c in calls if c[0] == "PATCH"]
         self.assertEqual(len(patch_calls), 1)
         posted = json.loads(patch_calls[0][3].decode("utf-8"))["body"]
-        self.assertIn("### Latest Changes Summary", posted)
-        self.assertIn("`1111111..2222222`", posted)
+        self.assertIn("### Summary", posted)
+        self.assertNotIn("Latest", posted)
+        self.assertIn("2 file(s) reviewed (+32 / -0)", posted)
         self.assertIn("`1111111` | `opened`", posted)
         self.assertIn("`2222222` | `synchronize`", posted)
         self.assertIn("Adds initial cache module.", posted)

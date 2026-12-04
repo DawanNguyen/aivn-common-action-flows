@@ -337,6 +337,7 @@ def build_prompts(
     *,
     pr_data: dict[str, Any],
     diff_bundle: str,
+    incremental_diff_bundle: str = "",
     trigger_mode: str,
     event_action: str,
     before_sha: str,
@@ -360,16 +361,16 @@ def build_prompts(
     if trigger_mode == "pr-created":
         if used_incremental:
             role_desc = (
-                "You generate an incremental JSON summary for new commit(s) pushed to an existing pull request. "
-                "Summarize ONLY the new changes in this push diff (before..after) and provide a one-sentence "
-                "entry in `commit_changes` for each listed commit SHA. "
-                "Describe exact code, schema, interface, and control-flow changes rather than conversational discussion. "
-                "Never output emojis or icons."
+                "You generate a structured JSON summary for the whole pull request, plus per-commit entries "
+                "for the newly pushed commit(s). Base `tldr`, `key_changes`, `file_walkthrough`, `review_focus`, "
+                "and `checks_and_gaps` on the whole PR diff, and base `commit_changes` only on the new commit(s) "
+                "and new push diff. Describe exact code, schema, interface, and control-flow changes rather than "
+                "conversational discussion. Never output emojis or icons."
             )
         else:
             role_desc = (
                 "You generate a structured JSON pull request summary for engineers. "
-                "Summarize the pull request diff and provide a one-sentence entry in `commit_changes` "
+                "Summarize the whole pull request diff and provide a one-sentence entry in `commit_changes` "
                 "for each listed commit SHA. "
                 "Describe exact code, schema, interface, and control-flow changes rather than conversational discussion. "
                 "Never output emojis or icons."
@@ -420,7 +421,9 @@ def build_prompts(
         f"- **Trigger Mode:** `{trigger_mode}` (`{event_action or 'unknown'}`)",
     ]
     if used_incremental and before_sha and after_sha:
-        user_lines.append(f"- **Incremental Push Range:** `{before_sha[:7]}..{after_sha[:7]}` (summarize new changes only)")
+        user_lines.append(
+            f"- **New Push Range (for Change Log):** `{before_sha[:7]}..{after_sha[:7]}`"
+        )
     if reviewer_login and trigger_mode != "pr-created":
         user_lines.append(f"- **Requested by:** @{reviewer_login}")
     if pr_body:
@@ -433,14 +436,15 @@ def build_prompts(
             c_files = c.get("files") or []
             files_suffix = f" (files: {', '.join(c_files[:10])})" if c_files else ""
             user_lines.append(f"- `{c_sha}` {c_title}{files_suffix}")
+    if incremental_diff_bundle and trigger_mode == "pr-created":
+        user_lines.extend(["", "### New Commits Diff (For Change Log Only)", incremental_diff_bundle])
     if comment_context:
         user_lines.extend(["", "### Inline Comment Context", comment_context])
     if reviewer_prompt:
         user_lines.extend(["", "### Reviewer Request / Question", reviewer_prompt])
     if context_bundle:
         user_lines.extend(["", context_bundle])
-    diff_heading = "### New Push Diff (Since Previous Commit)" if used_incremental else "### Changed Files Diff"
-    user_lines.extend(["", diff_heading, diff_bundle or "_No reviewable text diff available._"])
+    user_lines.extend(["", "### Changed Files Diff", diff_bundle or "_No reviewable text diff available._"])
 
     return "\n".join(system_lines), "\n".join(user_lines)
 
@@ -618,20 +622,11 @@ def render_pr_summary_markdown(
     total_additions: int,
     total_deletions: int,
     event_action: str = "opened",
-    before_sha: str = "",
-    after_sha: str = "",
-    used_incremental: bool = False,
     commits_for_run: list[dict[str, Any]] | None = None,
     existing_changelog: list[dict[str, str]] | None = None,
 ) -> str:
-    """Render structured PR summary JSON and cumulative per-commit Change Log into Markdown."""
-    if used_incremental and before_sha and after_sha:
-        scope_line = (
-            f"{included_count} file(s) changed in push `{before_sha[:7]}..{after_sha[:7]}` "
-            f"(+{total_additions} / -{total_deletions})"
-        )
-    else:
-        scope_line = f"{included_count} file(s) reviewed (+{total_additions} / -{total_deletions})"
+    """Render structured whole-PR summary JSON and cumulative per-commit Change Log into Markdown."""
+    scope_line = f"{included_count} file(s) reviewed (+{total_additions} / -{total_deletions})"
     if skipped_count:
         scope_line += f", {skipped_count} omitted"
 
@@ -679,14 +674,13 @@ def render_pr_summary_markdown(
     risk_label = risk_raw if risk_raw in ("low", "medium", "high") else "medium"
     risk_reason = str(data.get("risk_reason", "")).strip()
     tldr = str(data.get("tldr", "")).strip()
-    summary_heading = "### Latest Changes Summary" if used_incremental else "### Summary"
 
     lines = [
         AUTO_SUMMARY_MARKER,
         "## AI Pull Request Summary",
         f"**Type** `{pr_type}` | **Risk** `{risk_label}` | **Scope** {scope_line}",
         "",
-        summary_heading,
+        "### Summary",
         tldr + (f" Risk rationale, {risk_reason}" if risk_reason else ""),
         "",
         "### Changes",
@@ -1124,7 +1118,25 @@ def run_gemini_review(
             http_call=sender,
         )
 
+    files = fetch_pr_files(
+        api_url=api_url,
+        repository=repository,
+        pr_number=pr_number,
+        github_token=github_token,
+        http_call=sender,
+        secrets_to_redact=secrets_list,
+    )
+    diff_bundle, included_files, skipped_files, total_additions, total_deletions = build_diff_bundle(
+        files,
+        include_globs=include_globs,
+        exclude_globs=exclude_globs,
+        max_files=max_files,
+        max_diff_chars=max_diff_chars,
+    )
+    changed_lines = total_additions + total_deletions
+
     used_incremental = False
+    incremental_diff_bundle = ""
     commits_for_run: list[dict[str, Any]] = []
     if trigger_mode == "pr-created" and event_action.strip().lower() == "synchronize":
         inc_files, inc_commits, compare_ok = fetch_compare_diff(
@@ -1136,18 +1148,17 @@ def run_gemini_review(
             http_call=sender,
         )
         if compare_ok:
-            files = inc_files
             commits_for_run = inc_commits
             used_incremental = True
+            if inc_files:
+                incremental_diff_bundle, _, _, _, _ = build_diff_bundle(
+                    inc_files,
+                    include_globs=include_globs,
+                    exclude_globs=exclude_globs,
+                    max_files=max_files,
+                    max_diff_chars=max(20000, max_diff_chars // 2),
+                )
         else:
-            files = fetch_pr_files(
-                api_url=api_url,
-                repository=repository,
-                pr_number=pr_number,
-                github_token=github_token,
-                http_call=sender,
-                secrets_to_redact=secrets_list,
-            )
             commits_for_run = fetch_pr_commits(
                 api_url=api_url,
                 repository=repository,
@@ -1156,8 +1167,8 @@ def run_gemini_review(
                 http_call=sender,
                 secrets_to_redact=secrets_list,
             )
-    else:
-        files = fetch_pr_files(
+    elif trigger_mode == "pr-created":
+        commits_for_run = fetch_pr_commits(
             api_url=api_url,
             repository=repository,
             pr_number=pr_number,
@@ -1165,28 +1176,10 @@ def run_gemini_review(
             http_call=sender,
             secrets_to_redact=secrets_list,
         )
-        if trigger_mode == "pr-created":
-            commits_for_run = fetch_pr_commits(
-                api_url=api_url,
-                repository=repository,
-                pr_number=pr_number,
-                github_token=github_token,
-                http_call=sender,
-                secrets_to_redact=secrets_list,
-            )
-            if not commits_for_run:
-                head_sha_fallback = str((pr_data.get("head") or {}).get("sha", "")).strip()
-                if head_sha_fallback:
-                    commits_for_run = [{"sha": head_sha_fallback, "message": str(pr_data.get("title", "")).strip()}]
-
-    diff_bundle, included_files, skipped_files, total_additions, total_deletions = build_diff_bundle(
-        files,
-        include_globs=include_globs,
-        exclude_globs=exclude_globs,
-        max_files=max_files,
-        max_diff_chars=max_diff_chars,
-    )
-    changed_lines = total_additions + total_deletions
+        if not commits_for_run:
+            head_sha_fallback = str((pr_data.get("head") or {}).get("sha", "")).strip()
+            if head_sha_fallback:
+                commits_for_run = [{"sha": head_sha_fallback, "message": str(pr_data.get("title", "")).strip()}]
 
     selected_model, selected_tier = resolve_summary_model(
         requested_model=model,
@@ -1201,6 +1194,7 @@ def run_gemini_review(
     system_instruction, user_prompt = build_prompts(
         pr_data=pr_data,
         diff_bundle=diff_bundle,
+        incremental_diff_bundle=incremental_diff_bundle,
         trigger_mode=trigger_mode,
         event_action=event_action,
         before_sha=before_sha,
@@ -1268,9 +1262,6 @@ def run_gemini_review(
             total_additions=total_additions,
             total_deletions=total_deletions,
             event_action=event_action or "opened",
-            before_sha=before_sha,
-            after_sha=after_sha or head_sha,
-            used_incremental=used_incremental,
             commits_for_run=commits_for_run,
             existing_changelog=existing_changelog,
         )

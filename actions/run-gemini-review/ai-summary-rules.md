@@ -4,7 +4,7 @@ These rules define the JSON schema for automated PR summaries (Case 1) and the w
 
 ## 1. Case 1 Output Structure (PR Summary JSON Schema)
 
-When `trigger_mode` is `pr-created`, return a single JSON object matching this contract
+When `trigger_mode` is `pr-created`, return a single JSON object matching this contract. Base `pr_type`, `risk_level`, `risk_reason`, `tldr`, `key_changes`, `file_walkthrough`, `review_focus`, and `checks_and_gaps` on the whole pull request diff, and base `commit_changes` only on the listed commits and new commits diff.
 
 - `pr_type` (`feat | fix | docs | refactor | test | chore | ci | perf | security | other`), primary category of the pull request.
 - `risk_level` (`low | medium | high`), estimated risk from blast radius, state or concurrency complexity, and security or contract impact.
