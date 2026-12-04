@@ -162,7 +162,8 @@ class TestRunGeminiReview(unittest.TestCase):
         self.assertEqual(len(patch_calls), 1)
         posted_body = json.loads(patch_calls[0][3].decode("utf-8"))["body"]
         self.assertIn(rev_mod.AUTO_SUMMARY_MARKER, posted_body)
-        self.assertIn("## AI Pull Request Summary", posted_body)
+        self.assertIn("## Pull Request Summary", posted_body)
+        self.assertNotIn("## AI Pull Request Summary", posted_body)
         self.assertIn("### Summary", posted_body)
         self.assertIn("### Changes", posted_body)
         self.assertIn("### Review Focus", posted_body)
@@ -268,7 +269,7 @@ class TestRunGeminiReview(unittest.TestCase):
         ]
         prior_comment = (
             f"{rev_mod.AUTO_SUMMARY_MARKER}\n"
-            "## AI Pull Request Summary\n\n"
+            "## Pull Request Summary\n\n"
             "### Change Log\n"
             f"{rev_mod.encode_changelog_marker(prior_changelog)}\n"
         )

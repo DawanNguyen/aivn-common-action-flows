@@ -648,7 +648,7 @@ def render_pr_summary_markdown(
         )
         base_lines = [
             AUTO_SUMMARY_MARKER,
-            "## AI Pull Request Summary",
+            "## Pull Request Summary",
             f"**Scope** {scope_line}",
             "",
             raw_output.strip(),
@@ -677,7 +677,7 @@ def render_pr_summary_markdown(
 
     lines = [
         AUTO_SUMMARY_MARKER,
-        "## AI Pull Request Summary",
+        "## Pull Request Summary",
         f"**Type** `{pr_type}` | **Risk** `{risk_label}` | **Scope** {scope_line}",
         "",
         "### Summary",
