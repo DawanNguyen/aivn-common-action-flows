@@ -6,13 +6,11 @@ Reusable GitHub Actions workflow (`DawanNguyen/aivn-common-action-flows/.github/
 
 ```mermaid
 flowchart LR
-    S1["scan-files"] -->|"affected .tex / .tex folder"| S2["build-folder"]
-    S2 -->|"success"| R["check-references"]
-    R -->|"success / skipped"| P["publish-pdf"]
+    V["validate-latex<br/>(scan-files + build-folder + check-references)"] -->|"affected .tex / .tex folder"| P["publish-pdf"]
 ```
 
-- **Fast skip on non-LaTeX commits:** `scan-files` runs on plain `ubuntu-latest` and exits early if no `.tex` file or immediate `.tex` folder changed.
-- **Safety gate:** `publish-pdf` runs **only** after `build-folder` (and `check-references`, when enabled) succeed on `allowed_branch`.
+- **Single validation node (`validate-latex`):** Runs `detect-latex-changes` (guarding AI folders and detecting affected `.tex` folders), TeX Live compilation, and BibTeX DOI/URL checks (`check_references: true`) in one job, then uploads the compiled PDFs as an artifact — matching `publish-epub.yml` and `sync-overleaf.yml`.
+- **Safety gate:** `publish-pdf` runs **only** after `validate-latex` succeeds with `should_build == 'true'` on `allowed_branch`.
 - **Non-destructive sync:** Existing HTML, CSS, JS, and other PDFs on `target_branch` are preserved untouched; only newly built PDFs (and optionally `build/manifest.json`) are updated.
 
 ---
