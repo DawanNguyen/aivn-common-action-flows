@@ -18,6 +18,18 @@ inputs:
   trigger-mode:
     description: Trigger mode (pr-created, reviewer-mention, or manual)
     required: true
+  event-action:
+    description: GitHub event action (opened, synchronize, ready_for_review, reopened, etc.)
+    required: false
+    default: ""
+  before-sha:
+    description: Previous PR head commit SHA on pull_request synchronize events
+    required: false
+    default: ""
+  after-sha:
+    description: Current PR head commit SHA
+    required: false
+    default: ""
   model:
     description: Google AI API model ID (gemini-3.5-flash-lite, gemini-4-hydrogen, or gemini-4-neon)
     required: true
@@ -132,6 +144,9 @@ runs:
         INPUT_REPOSITORY: ${{ inputs.repository }}
         INPUT_PR_NUMBER: ${{ inputs.pr-number }}
         INPUT_TRIGGER_MODE: ${{ inputs.trigger-mode }}
+        INPUT_EVENT_ACTION: ${{ inputs.event-action }}
+        INPUT_BEFORE_SHA: ${{ inputs.before-sha }}
+        INPUT_AFTER_SHA: ${{ inputs.after-sha }}
         INPUT_MODEL: ${{ inputs.model }}
         INPUT_MODEL_TIER: ${{ inputs.model-tier }}
         INPUT_SUMMARY_MODEL: ${{ inputs.summary-model }}

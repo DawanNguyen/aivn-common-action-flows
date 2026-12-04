@@ -327,10 +327,12 @@ class TestWorkflowAndActionYaml(unittest.TestCase):
         dogfood = yaml.safe_load(
             (REPO_ROOT / ".github" / "workflows" / "auto-pr-summary.yml").read_text(encoding="utf-8")
         )
+        self.assertNotIn("push", dogfood[True])
         self.assertEqual(dogfood[True]["pull_request"]["types"], ["opened", "synchronize", "ready_for_review", "reopened"])
         self.assertEqual(list(dogfood["jobs"].keys()), ["route-review", "ai-review"])
 
         caller = yaml.safe_load((REPO_ROOT / "templates" / "caller-pr-summary.yml").read_text(encoding="utf-8"))
+        self.assertNotIn("push", caller[True])
         self.assertEqual(caller[True]["pull_request"]["types"], ["opened", "synchronize", "ready_for_review", "reopened"])
         self.assertEqual(caller[True]["issue_comment"]["types"], ["created"])
         self.assertEqual(caller[True]["pull_request_review_comment"]["types"], ["created"])

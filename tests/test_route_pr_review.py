@@ -23,15 +23,17 @@ REPO = "DawanNguyen/aivn-common-action-flows"
 class TestRoutePrReview(unittest.TestCase):
     def test_case1_pr_created_or_synchronized_always_routes_to_flash_lite(self):
         payload = {
+            "before": "1111111111111111111111111111111111111111",
+            "after": "2222222222222222222222222222222222222222",
             "pull_request": {
                 "number": 42,
                 "state": "open",
                 "draft": False,
                 "title": "Even if title says @neon or @hydrogen, PR events stay Flash-Lite",
                 "user": {"login": "alice", "type": "User"},
-                "head": {"repo": {"full_name": REPO}},
+                "head": {"sha": "2222222222222222222222222222222222222222", "repo": {"full_name": REPO}},
                 "labels": [],
-            }
+            },
         }
         for action in ("opened", "synchronize", "ready_for_review", "reopened"):
             decision = route_mod.evaluate_routing(
@@ -42,10 +44,23 @@ class TestRoutePrReview(unittest.TestCase):
             )
             self.assertTrue(decision.should_run)
             self.assertEqual(decision.trigger_mode, "pr-created")
+            self.assertEqual(decision.event_action, action)
+            self.assertEqual(decision.before_sha, "1111111111111111111111111111111111111111")
+            self.assertEqual(decision.after_sha, "2222222222222222222222222222222222222222")
             self.assertEqual(decision.model, "gemini-3.5-flash-lite")
             self.assertEqual(decision.model_tier, "flash-lite")
             self.assertEqual(decision.thinking_level, "")
             self.assertEqual(decision.pr_number, "42")
+
+        # Raw push before PR creation must never trigger AI review
+        decision_push = route_mod.evaluate_routing(
+            event_name="push",
+            event_action="",
+            payload={"ref": "refs/heads/feat/wip"},
+            repository=REPO,
+        )
+        self.assertFalse(decision_push.should_run)
+        self.assertIn("push", decision_push.reason)
 
         # labeled / edited should NOT trigger Case 1
         decision_labeled = route_mod.evaluate_routing(

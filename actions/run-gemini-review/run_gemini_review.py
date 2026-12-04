@@ -7,6 +7,7 @@ import fnmatch
 import json
 import os
 import pathlib
+import re
 import sys
 import time
 import urllib.error
@@ -16,6 +17,7 @@ from typing import Any, Callable
 
 AUTO_SUMMARY_MARKER = "<!-- aivn-ai-review:auto-summary -->"
 LEGACY_AUTO_HYDROGEN_MARKER = "<!-- aivn-ai-review:auto-hydrogen -->"
+CHANGELOG_MARKER_RE = re.compile(r"<!-- aivn-ai-review:changelog (.*?) -->", re.DOTALL)
 MENTION_MARKER_PREFIX = "<!-- aivn-ai-review:mention-"
 DEFAULT_EXCLUDE_GLOBS = (
     "*.lock,package-lock.json,pnpm-lock.yaml,yarn.lock,poetry.lock,uv.lock,"
@@ -34,6 +36,7 @@ PR_SUMMARY_SCHEMA: dict[str, Any] = {
         "file_walkthrough",
         "review_focus",
         "checks_and_gaps",
+        "commit_changes",
         "recommend_neon_review",
     ],
     "properties": {
@@ -92,6 +95,17 @@ PR_SUMMARY_SCHEMA: dict[str, Any] = {
                 "docs_updated": {"type": "boolean"},
                 "breaking_change": {"type": "boolean"},
                 "missing_items": {"type": "array", "items": {"type": "string"}},
+            },
+        },
+        "commit_changes": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["sha", "summary"],
+                "properties": {
+                    "sha": {"type": "string"},
+                    "summary": {"type": "string"},
+                },
             },
         },
         "recommend_neon_review": {"type": "boolean"},
@@ -324,6 +338,11 @@ def build_prompts(
     pr_data: dict[str, Any],
     diff_bundle: str,
     trigger_mode: str,
+    event_action: str,
+    before_sha: str,
+    after_sha: str,
+    used_incremental: bool,
+    commits_for_run: list[dict[str, Any]],
     model_tier: str,
     reviewer_login: str,
     reviewer_prompt: str,
@@ -339,11 +358,22 @@ def build_prompts(
     is_neon = tier_lower == "neon"
 
     if trigger_mode == "pr-created":
-        role_desc = (
-            "You generate a structured JSON pull request summary for engineers. "
-            "Describe exact code, schema, interface, and control-flow changes rather than conversational discussion. "
-            "Never output emojis or icons."
-        )
+        if used_incremental:
+            role_desc = (
+                "You generate an incremental JSON summary for new commit(s) pushed to an existing pull request. "
+                "Summarize ONLY the new changes in this push diff (before..after) and provide a one-sentence "
+                "entry in `commit_changes` for each listed commit SHA. "
+                "Describe exact code, schema, interface, and control-flow changes rather than conversational discussion. "
+                "Never output emojis or icons."
+            )
+        else:
+            role_desc = (
+                "You generate a structured JSON pull request summary for engineers. "
+                "Summarize the pull request diff and provide a one-sentence entry in `commit_changes` "
+                "for each listed commit SHA. "
+                "Describe exact code, schema, interface, and control-flow changes rather than conversational discussion. "
+                "Never output emojis or icons."
+            )
     elif is_neon:
         role_desc = (
             "You are Gemini 4 Neon, the senior deep-review agent on this repository. "
@@ -387,19 +417,30 @@ def build_prompts(
         f"## Pull Request #{pr_data.get('number', '')}: {pr_title}",
         f"- **Author:** @{author}",
         f"- **Branches:** `{head_ref}` -> `{base_ref}`",
-        f"- **Trigger Mode:** `{trigger_mode}`",
+        f"- **Trigger Mode:** `{trigger_mode}` (`{event_action or 'unknown'}`)",
     ]
+    if used_incremental and before_sha and after_sha:
+        user_lines.append(f"- **Incremental Push Range:** `{before_sha[:7]}..{after_sha[:7]}` (summarize new changes only)")
     if reviewer_login and trigger_mode != "pr-created":
         user_lines.append(f"- **Requested by:** @{reviewer_login}")
     if pr_body:
         user_lines.extend(["", "### PR Description", pr_body])
+    if commits_for_run and trigger_mode == "pr-created":
+        user_lines.extend(["", "### Commits to Summarize in `commit_changes`"])
+        for c in commits_for_run:
+            c_sha = str(c.get("sha", ""))[:7]
+            c_title = str(c.get("message", "")).strip()
+            c_files = c.get("files") or []
+            files_suffix = f" (files: {', '.join(c_files[:10])})" if c_files else ""
+            user_lines.append(f"- `{c_sha}` {c_title}{files_suffix}")
     if comment_context:
         user_lines.extend(["", "### Inline Comment Context", comment_context])
     if reviewer_prompt:
         user_lines.extend(["", "### Reviewer Request / Question", reviewer_prompt])
     if context_bundle:
         user_lines.extend(["", context_bundle])
-    user_lines.extend(["", "### Changed Files Diff", diff_bundle or "_No reviewable text diff available._"])
+    diff_heading = "### New Push Diff (Since Previous Commit)" if used_incremental else "### Changed Files Diff"
+    user_lines.extend(["", diff_heading, diff_bundle or "_No reviewable text diff available._"])
 
     return "\n".join(system_lines), "\n".join(user_lines)
 
@@ -489,6 +530,86 @@ def call_gemini_api(
     )
 
 
+def extract_existing_changelog(comment_body: str) -> list[dict[str, str]]:
+    """Extract persisted per-commit changelog rows from an existing summary comment."""
+    if not comment_body:
+        return []
+    match = CHANGELOG_MARKER_RE.search(comment_body)
+    if match:
+        try:
+            parsed = json.loads(match.group(1).strip())
+            if isinstance(parsed, list):
+                out: list[dict[str, str]] = []
+                for item in parsed:
+                    if isinstance(item, dict) and str(item.get("sha", "")).strip():
+                        out.append(
+                            {
+                                "sha": str(item.get("sha", "")).strip()[:7],
+                                "event": str(item.get("event", "")).strip(),
+                                "title": str(item.get("title", "")).strip(),
+                                "summary": str(item.get("summary", "")).strip(),
+                            }
+                        )
+                return out
+        except json.JSONDecodeError:
+            pass
+    return []
+
+
+def encode_changelog_marker(entries: list[dict[str, str]]) -> str:
+    # Escape "--" inside JSON so HTML comments cannot terminate early.
+    raw = json.dumps(entries, ensure_ascii=False, separators=(",", ":")).replace("--", "\\u002d\\u002d")
+    return f"<!-- aivn-ai-review:changelog {raw} -->"
+
+
+def merge_changelog(
+    *,
+    existing_entries: list[dict[str, str]],
+    commits_for_run: list[dict[str, Any]],
+    model_commit_changes: list[Any],
+    event_action: str,
+) -> list[dict[str, str]]:
+    """Append or update per-commit changelog entries while preserving prior commits."""
+    ai_by_sha: list[tuple[str, str]] = []
+    for item in model_commit_changes:
+        if isinstance(item, dict):
+            s = str(item.get("sha", "")).strip().lower()
+            desc = str(item.get("summary", "")).strip()
+            if s and desc:
+                ai_by_sha.append((s, desc))
+
+    def _find_ai_summary(full_sha: str, fallback_title: str) -> str:
+        low = full_sha.lower()
+        for candidate_sha, desc in ai_by_sha:
+            if low.startswith(candidate_sha) or candidate_sha.startswith(low[:7]):
+                return desc
+        return fallback_title or "Updated pull request."
+
+    merged: list[dict[str, str]] = list(existing_entries)
+    index_by_sha = {e["sha"].lower(): idx for idx, e in enumerate(merged) if e.get("sha")}
+
+    for commit in commits_for_run:
+        full_sha = str(commit.get("sha", "")).strip()
+        short_sha = full_sha[:7]
+        if not short_sha:
+            continue
+        title = str(commit.get("message", "")).strip()
+        summary = _find_ai_summary(full_sha, title)
+        entry = {
+            "sha": short_sha,
+            "event": event_action or "opened",
+            "title": title,
+            "summary": summary,
+        }
+        key = short_sha.lower()
+        if key in index_by_sha:
+            merged[index_by_sha[key]] = entry
+        else:
+            index_by_sha[key] = len(merged)
+            merged.append(entry)
+    return merged
+
+
 def render_pr_summary_markdown(
     *,
     raw_output: str,
@@ -496,9 +617,21 @@ def render_pr_summary_markdown(
     skipped_count: int,
     total_additions: int,
     total_deletions: int,
+    event_action: str = "opened",
+    before_sha: str = "",
+    after_sha: str = "",
+    used_incremental: bool = False,
+    commits_for_run: list[dict[str, Any]] | None = None,
+    existing_changelog: list[dict[str, str]] | None = None,
 ) -> str:
-    """Render structured PR summary JSON into GitHub-flavored Markdown."""
-    scope_line = f"{included_count} file(s) reviewed (+{total_additions} / -{total_deletions})"
+    """Render structured PR summary JSON and cumulative per-commit Change Log into Markdown."""
+    if used_incremental and before_sha and after_sha:
+        scope_line = (
+            f"{included_count} file(s) changed in push `{before_sha[:7]}..{after_sha[:7]}` "
+            f"(+{total_additions} / -{total_deletions})"
+        )
+    else:
+        scope_line = f"{included_count} file(s) reviewed (+{total_additions} / -{total_deletions})"
     if skipped_count:
         scope_line += f", {skipped_count} omitted"
 
@@ -512,28 +645,48 @@ def render_pr_summary_markdown(
         data = None
 
     if not isinstance(data, dict):
-        return "\n".join(
-            [
-                AUTO_SUMMARY_MARKER,
-                "## AI Pull Request Summary",
-                f"**Scope** {scope_line}",
-                "",
-                raw_output.strip(),
-            ]
-        ) + "\n"
+        merged_log = merge_changelog(
+            existing_entries=existing_changelog or [],
+            commits_for_run=commits_for_run or [],
+            model_commit_changes=[],
+            event_action=event_action,
+        )
+        base_lines = [
+            AUTO_SUMMARY_MARKER,
+            "## AI Pull Request Summary",
+            f"**Scope** {scope_line}",
+            "",
+            raw_output.strip(),
+        ]
+        if merged_log:
+            base_lines.extend(
+                [
+                    "",
+                    "### Change Log",
+                    encode_changelog_marker(merged_log),
+                    "| Commit | Event | Title | Summary |",
+                    "| :--- | :--- | :--- | :--- |",
+                ]
+            )
+            for row in merged_log:
+                t = row["title"].replace("|", "\\|")
+                s = row["summary"].replace("|", "\\|")
+                base_lines.append(f"| `{row['sha']}` | `{row['event']}` | `{t}` | {s} |")
+        return "\n".join(base_lines) + "\n"
 
     pr_type = str(data.get("pr_type", "other")).strip() or "other"
     risk_raw = str(data.get("risk_level", "low")).strip().lower()
     risk_label = risk_raw if risk_raw in ("low", "medium", "high") else "medium"
     risk_reason = str(data.get("risk_reason", "")).strip()
     tldr = str(data.get("tldr", "")).strip()
+    summary_heading = "### Latest Changes Summary" if used_incremental else "### Summary"
 
     lines = [
         AUTO_SUMMARY_MARKER,
         "## AI Pull Request Summary",
         f"**Type** `{pr_type}` | **Risk** `{risk_label}` | **Scope** {scope_line}",
         "",
-        "### Summary",
+        summary_heading,
         tldr + (f" Risk rationale, {risk_reason}" if risk_reason else ""),
         "",
         "### Changes",
@@ -617,6 +770,27 @@ def render_pr_summary_markdown(
             ]
         )
 
+    merged_log = merge_changelog(
+        existing_entries=existing_changelog or [],
+        commits_for_run=commits_for_run or [],
+        model_commit_changes=data.get("commit_changes") or [],
+        event_action=event_action,
+    )
+    if merged_log:
+        lines.extend(
+            [
+                "",
+                "### Change Log",
+                encode_changelog_marker(merged_log),
+                "| Commit | Event | Title | Summary |",
+                "| :--- | :--- | :--- | :--- |",
+            ]
+        )
+        for row in merged_log:
+            t = row["title"].replace("|", "\\|")
+            s = row["summary"].replace("|", "\\|")
+            lines.append(f"| `{row['sha']}` | `{row['event']}` | `{t}` | {s} |")
+
     return "\n".join(lines) + "\n"
 
 
@@ -692,6 +866,121 @@ def fetch_pr_files(
     return all_files
 
 
+def fetch_pr_commits(
+    *,
+    api_url: str,
+    repository: str,
+    pr_number: str,
+    github_token: str,
+    http_call: HttpCall,
+    secrets_to_redact: list[str],
+) -> list[dict[str, Any]]:
+    headers = _gh_headers(github_token)
+    url = f"{api_url.rstrip('/')}/repos/{repository}/pulls/{pr_number}/commits?per_page=100"
+    status, body = http_call("GET", url, headers, None)
+    if status != 200:
+        return []
+    try:
+        raw = json.loads(body)
+    except json.JSONDecodeError:
+        return []
+    commits: list[dict[str, Any]] = []
+    if isinstance(raw, list):
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            sha = str(item.get("sha", "")).strip()
+            msg = str((item.get("commit") or {}).get("message", "")).splitlines()[0].strip() if item.get("commit") else ""
+            if sha:
+                commits.append({"sha": sha, "message": msg})
+    return commits
+
+
+def fetch_compare_diff(
+    *,
+    api_url: str,
+    repository: str,
+    before_sha: str,
+    after_sha: str,
+    github_token: str,
+    http_call: HttpCall,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], bool]:
+    """Fetch incremental files and commits between `before_sha` and `after_sha`."""
+    if not before_sha or not after_sha or before_sha == after_sha or set(before_sha) == {"0"}:
+        return [], [], False
+    headers = _gh_headers(github_token)
+    url = f"{api_url.rstrip('/')}/repos/{repository}/compare/{before_sha}...{after_sha}"
+    status, body = http_call("GET", url, headers, None)
+    if status != 200:
+        return [], [], False
+    try:
+        parsed = json.loads(body)
+    except json.JSONDecodeError:
+        return [], [], False
+    if not isinstance(parsed, dict):
+        return [], [], False
+
+    files = [f for f in (parsed.get("files") or []) if isinstance(f, dict)]
+    commits: list[dict[str, Any]] = []
+    for item in parsed.get("commits") or []:
+        if not isinstance(item, dict):
+            continue
+        sha = str(item.get("sha", "")).strip()
+        msg = str((item.get("commit") or {}).get("message", "")).splitlines()[0].strip() if item.get("commit") else ""
+        if sha:
+            commits.append({"sha": sha, "message": msg})
+
+    # When a single push contains multiple commits, enrich each commit with its changed filenames.
+    if 1 < len(commits) <= 10:
+        for c in commits:
+            c_url = f"{api_url.rstrip('/')}/repos/{repository}/commits/{c['sha']}"
+            c_status, c_body = http_call("GET", c_url, headers, None)
+            if c_status == 200:
+                try:
+                    c_data = json.loads(c_body)
+                    c["files"] = [
+                        str(cf.get("filename", "")).strip()
+                        for cf in (c_data.get("files") or [])
+                        if isinstance(cf, dict) and cf.get("filename")
+                    ]
+                except json.JSONDecodeError:
+                    pass
+
+    return files, commits, True
+
+
+def find_existing_summary_comment(
+    *,
+    api_url: str,
+    repository: str,
+    pr_number: str,
+    github_token: str,
+    http_call: HttpCall,
+    max_pages: int = 5,
+) -> tuple[int | None, str]:
+    headers = _gh_headers(github_token)
+    for page in range(1, max_pages + 1):
+        url = f"{api_url.rstrip('/')}/repos/{repository}/issues/{pr_number}/comments?per_page=100&page={page}"
+        status, body = http_call("GET", url, headers, None)
+        if status != 200:
+            return None, ""
+        try:
+            comments = json.loads(body)
+        except json.JSONDecodeError:
+            return None, ""
+        if not isinstance(comments, list) or not comments:
+            break
+        for c in comments:
+            if not isinstance(c, dict):
+                continue
+            c_body = str(c.get("body", ""))
+            if AUTO_SUMMARY_MARKER in c_body or LEGACY_AUTO_HYDROGEN_MARKER in c_body:
+                return int(c["id"]), c_body
+        if len(comments) < 100:
+            break
+    return None, ""
+
+
 def post_or_update_pr_comment(
     *,
     api_url: str,
@@ -700,32 +989,26 @@ def post_or_update_pr_comment(
     github_token: str,
     comment_body: str,
     trigger_mode: str,
+    existing_comment_id: int | None,
     http_call: HttpCall,
     secrets_to_redact: list[str],
 ) -> str:
     headers = _gh_headers(github_token)
     base_comments_url = f"{api_url.rstrip('/')}/repos/{repository}/issues/{pr_number}/comments"
 
-    existing_comment_id: int | None = None
-    if trigger_mode == "pr-created":
-        status, body = http_call("GET", f"{base_comments_url}?per_page=100", headers, None)
-        if status == 200:
-            try:
-                comments = json.loads(body)
-                if isinstance(comments, list):
-                    for c in comments:
-                        if not isinstance(c, dict):
-                            continue
-                        c_body = str(c.get("body", ""))
-                        if AUTO_SUMMARY_MARKER in c_body or LEGACY_AUTO_HYDROGEN_MARKER in c_body:
-                            existing_comment_id = int(c["id"])
-                            break
-            except (json.JSONDecodeError, KeyError, TypeError, ValueError):
-                existing_comment_id = None
+    target_id = existing_comment_id
+    if target_id is None and trigger_mode == "pr-created":
+        target_id, _ = find_existing_summary_comment(
+            api_url=api_url,
+            repository=repository,
+            pr_number=pr_number,
+            github_token=github_token,
+            http_call=http_call,
+        )
 
     payload = json.dumps({"body": comment_body}).encode("utf-8")
-    if existing_comment_id is not None:
-        patch_url = f"{api_url.rstrip('/')}/repos/{repository}/issues/comments/{existing_comment_id}"
+    if target_id is not None:
+        patch_url = f"{api_url.rstrip('/')}/repos/{repository}/issues/comments/{target_id}"
         status, resp_body = http_call("PATCH", patch_url, headers, payload)
     else:
         status, resp_body = http_call("POST", base_comments_url, headers, payload)
@@ -769,6 +1052,9 @@ def run_gemini_review(
     repository: str,
     pr_number: str,
     trigger_mode: str,
+    event_action: str = "",
+    before_sha: str = "",
+    after_sha: str = "",
     model: str,
     model_tier: str,
     summary_model: str = "gemini-3.5-flash-lite",
@@ -801,6 +1087,9 @@ def run_gemini_review(
 
     if not github_token:
         fail("ERROR: Missing GITHUB_TOKEN.", secrets_list=secrets_list)
+
+    if not pr_number or not pr_number.strip().isdigit():
+        fail("ERROR: A valid open pull request number is required (never run before a PR is created).", secrets_list=secrets_list)
 
     pr_url = f"{api_url.rstrip('/')}/repos/{repository}/pulls/{pr_number}"
     status, pr_body_raw = sender("GET", pr_url, _gh_headers(github_token), None)
@@ -835,14 +1124,61 @@ def run_gemini_review(
             http_call=sender,
         )
 
-    files = fetch_pr_files(
-        api_url=api_url,
-        repository=repository,
-        pr_number=pr_number,
-        github_token=github_token,
-        http_call=sender,
-        secrets_to_redact=secrets_list,
-    )
+    used_incremental = False
+    commits_for_run: list[dict[str, Any]] = []
+    if trigger_mode == "pr-created" and event_action.strip().lower() == "synchronize":
+        inc_files, inc_commits, compare_ok = fetch_compare_diff(
+            api_url=api_url,
+            repository=repository,
+            before_sha=before_sha,
+            after_sha=after_sha or str((pr_data.get("head") or {}).get("sha", "")).strip(),
+            github_token=github_token,
+            http_call=sender,
+        )
+        if compare_ok:
+            files = inc_files
+            commits_for_run = inc_commits
+            used_incremental = True
+        else:
+            files = fetch_pr_files(
+                api_url=api_url,
+                repository=repository,
+                pr_number=pr_number,
+                github_token=github_token,
+                http_call=sender,
+                secrets_to_redact=secrets_list,
+            )
+            commits_for_run = fetch_pr_commits(
+                api_url=api_url,
+                repository=repository,
+                pr_number=pr_number,
+                github_token=github_token,
+                http_call=sender,
+                secrets_to_redact=secrets_list,
+            )
+    else:
+        files = fetch_pr_files(
+            api_url=api_url,
+            repository=repository,
+            pr_number=pr_number,
+            github_token=github_token,
+            http_call=sender,
+            secrets_to_redact=secrets_list,
+        )
+        if trigger_mode == "pr-created":
+            commits_for_run = fetch_pr_commits(
+                api_url=api_url,
+                repository=repository,
+                pr_number=pr_number,
+                github_token=github_token,
+                http_call=sender,
+                secrets_to_redact=secrets_list,
+            )
+            if not commits_for_run:
+                head_sha_fallback = str((pr_data.get("head") or {}).get("sha", "")).strip()
+                if head_sha_fallback:
+                    commits_for_run = [{"sha": head_sha_fallback, "message": str(pr_data.get("title", "")).strip()}]
+
     diff_bundle, included_files, skipped_files, total_additions, total_deletions = build_diff_bundle(
         files,
         include_globs=include_globs,
@@ -866,6 +1202,11 @@ def run_gemini_review(
         pr_data=pr_data,
         diff_bundle=diff_bundle,
         trigger_mode=trigger_mode,
+        event_action=event_action,
+        before_sha=before_sha,
+        after_sha=after_sha or str((pr_data.get("head") or {}).get("sha", "")).strip(),
+        used_incremental=used_incremental,
+        commits_for_run=commits_for_run,
         model_tier=selected_tier,
         reviewer_login=reviewer_login,
         reviewer_prompt=reviewer_prompt,
@@ -892,6 +1233,19 @@ def run_gemini_review(
     if not gemini_api_key:
         fail("ERROR: Missing GEMINI_API_KEY secret.", secrets_list=secrets_list)
 
+    existing_comment_id: int | None = None
+    existing_changelog: list[dict[str, str]] = []
+    if trigger_mode == "pr-created":
+        existing_comment_id, existing_body = find_existing_summary_comment(
+            api_url=api_url,
+            repository=repository,
+            pr_number=pr_number,
+            github_token=github_token,
+            http_call=sender,
+        )
+        if existing_body:
+            existing_changelog = extract_existing_changelog(existing_body)
+
     response_schema = PR_SUMMARY_SCHEMA if trigger_mode == "pr-created" else None
     raw_output = call_gemini_api(
         api_base_url=gemini_api_base_url,
@@ -913,6 +1267,12 @@ def run_gemini_review(
             skipped_count=len(skipped_files),
             total_additions=total_additions,
             total_deletions=total_deletions,
+            event_action=event_action or "opened",
+            before_sha=before_sha,
+            after_sha=after_sha or head_sha,
+            used_incremental=used_incremental,
+            commits_for_run=commits_for_run,
+            existing_changelog=existing_changelog,
         )
     else:
         formatted_comment = format_mention_comment(
@@ -934,6 +1294,7 @@ def run_gemini_review(
         github_token=github_token,
         comment_body=formatted_comment,
         trigger_mode=trigger_mode,
+        existing_comment_id=existing_comment_id,
         http_call=sender,
         secrets_to_redact=secrets_list,
     )
@@ -979,6 +1340,9 @@ def main() -> int:
         repository=os.environ.get("INPUT_REPOSITORY", "").strip(),
         pr_number=os.environ.get("INPUT_PR_NUMBER", "").strip(),
         trigger_mode=os.environ.get("INPUT_TRIGGER_MODE", "").strip(),
+        event_action=os.environ.get("INPUT_EVENT_ACTION", "").strip(),
+        before_sha=os.environ.get("INPUT_BEFORE_SHA", "").strip(),
+        after_sha=os.environ.get("INPUT_AFTER_SHA", "").strip(),
         model=os.environ.get("INPUT_MODEL", "").strip(),
         model_tier=os.environ.get("INPUT_MODEL_TIER", "flash-lite").strip(),
         summary_model=os.environ.get("INPUT_SUMMARY_MODEL", "gemini-3.5-flash-lite").strip()

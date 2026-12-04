@@ -44,9 +44,12 @@ class RoutingDecision:
     should_run: bool
     trigger_mode: str  # pr-created | reviewer-mention | manual | skipped
     model: str
-    model_tier: str  # hydrogen | neon | ""
+    model_tier: str  # flash-lite | hydrogen | neon | ""
     thinking_level: str
     pr_number: str
+    event_action: str
+    before_sha: str
+    after_sha: str
     reviewer_login: str
     reviewer_prompt: str
     comment_id: str
@@ -141,6 +144,9 @@ def _skipped(reason: str, *, pr_number: str = "", comment_kind: str = "none") ->
         model_tier="",
         thinking_level="",
         pr_number=pr_number,
+        event_action="",
+        before_sha="",
+        after_sha="",
         reviewer_login="",
         reviewer_prompt="",
         comment_id="",
@@ -179,6 +185,9 @@ def evaluate_routing(
     ev = event_name.strip()
     action = event_action.strip().lower()
 
+    if ev == "push":
+        return _skipped("Skipped: push events before or outside a pull request are never reviewed.")
+
     # Manual workflow_dispatch trigger (for team testing / ad-hoc runs)
     if ev == "workflow_dispatch":
         pr_num = manual_pr_number.strip().lstrip("#")
@@ -205,6 +214,9 @@ def evaluate_routing(
             model_tier=tier,
             thinking_level=thinking,
             pr_number=pr_num,
+            event_action="manual",
+            before_sha="",
+            after_sha="",
             reviewer_login=actor,
             reviewer_prompt=manual_prompt.strip(),
             comment_id="",
@@ -220,6 +232,8 @@ def evaluate_routing(
             return _skipped("Skipped: missing `pull_request` object in event payload.")
 
         pr_num = str(pr.get("number", "")).strip()
+        if not pr_num.isdigit():
+            return _skipped("Skipped: missing or invalid pull request number.")
         if action not in PR_SUMMARY_ACTIONS:
             return _skipped(
                 f"Skipped: pull_request action `{action or 'unknown'}` is not in {sorted(PR_SUMMARY_ACTIONS)}.",
@@ -256,6 +270,8 @@ def evaluate_routing(
                 )
 
         author_login = str((pr_user or {}).get("login", "")).strip()
+        before_sha = str(payload.get("before", "")).strip()
+        after_sha = str(payload.get("after") or (pr.get("head") or {}).get("sha", "")).strip()
         return RoutingDecision(
             should_run=True,
             trigger_mode="pr-created",
@@ -263,6 +279,9 @@ def evaluate_routing(
             model_tier="flash-lite",
             thinking_level="",
             pr_number=pr_num,
+            event_action=action,
+            before_sha=before_sha,
+            after_sha=after_sha,
             reviewer_login=author_login,
             reviewer_prompt="",
             comment_id="",
@@ -393,6 +412,9 @@ def evaluate_routing(
             model_tier=tier,
             thinking_level=thinking,
             pr_number=pr_num,
+            event_action=action,
+            before_sha="",
+            after_sha="",
             reviewer_login=commenter_login,
             reviewer_prompt=reviewer_prompt,
             comment_id=comment_id,
@@ -419,6 +441,9 @@ def write_github_output(decision: RoutingDecision) -> None:
         "model_tier": decision.model_tier,
         "thinking_level": decision.thinking_level,
         "pr_number": decision.pr_number,
+        "event_action": decision.event_action,
+        "before_sha": decision.before_sha,
+        "after_sha": decision.after_sha,
         "reviewer_login": decision.reviewer_login,
         "reviewer_prompt": decision.reviewer_prompt,
         "comment_id": decision.comment_id,

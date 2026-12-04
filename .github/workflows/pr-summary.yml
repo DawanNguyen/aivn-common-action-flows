@@ -141,7 +141,10 @@ jobs:
       model: ${{ steps.route.outputs.model }}
       model_tier: ${{ steps.route.outputs.model-tier }}
       thinking_level: ${{ steps.route.outputs.thinking-level }}
-      pr_number: ${{ steps.route.outputs.pr_number }}
+      pr_number: ${{ steps.route.outputs.pr-number }}
+      event_action: ${{ steps.route.outputs.event-action }}
+      before_sha: ${{ steps.route.outputs.before-sha }}
+      after_sha: ${{ steps.route.outputs.after-sha }}
       reviewer_login: ${{ steps.route.outputs.reviewer-login }}
       reviewer_prompt: ${{ steps.route.outputs.reviewer-prompt }}
       comment_id: ${{ steps.route.outputs.comment-id }}
@@ -194,15 +197,18 @@ jobs:
           repository: ${{ github.repository }}
           pr-number: ${{ needs.route-review.outputs.pr_number }}
           trigger-mode: ${{ needs.route-review.outputs.trigger_mode }}
+          event-action: ${{ needs.route-review.outputs.event_action }}
+          before-sha: ${{ needs.route-review.outputs.before_sha }}
+          after-sha: ${{ needs.route-review.outputs.after_sha }}
           model: ${{ needs.route-review.outputs.model }}
           model-tier: ${{ needs.route-review.outputs.model_tier }}
           summary-model: ${{ inputs.summary_model }}
           thinking-level: ${{ needs.route-review.outputs.thinking_level }}
           reviewer-login: ${{ needs.route-review.outputs.reviewer_login }}
-          reviewer_prompt: ${{ needs.route-review.outputs.reviewer_prompt }}
+          reviewer-prompt: ${{ needs.route-review.outputs.reviewer_prompt }}
           comment-id: ${{ needs.route-review.outputs.comment_id }}
-          comment-kind: ${{ needs.route-review.outputs.comment-kind }}
-          comment-context: ${{ needs.route-review.outputs.comment-context }}
+          comment-kind: ${{ needs.route-review.outputs.comment_kind }}
+          comment-context: ${{ needs.route-review.outputs.comment_context }}
           allow-fork-prs: ${{ inputs.allow_fork_prs }}
           max-diff-chars: ${{ inputs.max_diff_chars }}
           max-files: ${{ inputs.max_files }}

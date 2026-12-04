@@ -38,6 +38,9 @@ SAMPLE_SUMMARY_JSON = {
         "breaking_change": False,
         "missing_items": [],
     },
+    "commit_changes": [
+        {"sha": "abcdef1", "summary": "Adds TTL lookup in src/cache.py."},
+    ],
     "recommend_neon_review": False,
     "recommend_neon_reason": "",
 }
@@ -104,6 +107,10 @@ class TestRunGeminiReview(unittest.TestCase):
                         },
                     ]
                 )
+            if method == "GET" and "/pulls/15/commits" in url:
+                return 200, json.dumps(
+                    [{"sha": "abcdef1234567890", "commit": {"message": "feat: add cache\n\ndetails"}}]
+                )
             if method == "POST" and "models/gemini-3.5-flash-lite:generateContent" in url:
                 self.assertEqual(headers.get("x-goog-api-key"), "secret-gemini-key")
                 req_json = json.loads(body.decode("utf-8"))
@@ -160,6 +167,9 @@ class TestRunGeminiReview(unittest.TestCase):
         self.assertIn("### Changes", posted_body)
         self.assertIn("### Review Focus", posted_body)
         self.assertIn("### Verification & Gaps", posted_body)
+        self.assertIn("### Change Log", posted_body)
+        self.assertIn("`abcdef1`", posted_body)
+        self.assertIn("Adds TTL lookup in src/cache.py.", posted_body)
         self.assertIn("1 file(s) reviewed (+20 / -0)", posted_body)
         self.assertNotIn("**Model**", posted_body)
         self.assertNotIn("**Commit**", posted_body)
@@ -193,6 +203,10 @@ class TestRunGeminiReview(unittest.TestCase):
                             "patch": "@@ -1,5 +1,5 @@\n+x = 1",
                         }
                     ]
+                )
+            if method == "GET" and "/pulls/16/commits" in url:
+                return 200, json.dumps(
+                    [{"sha": "1122334455667788", "commit": {"message": "refactor: core"}}]
                 )
             if method == "POST" and "models/gemini-3.5-flash-lite:generateContent" in url:
                 req_json = json.loads(body.decode("utf-8"))
@@ -242,6 +256,144 @@ class TestRunGeminiReview(unittest.TestCase):
         self.assertEqual(model_used, "gemini-3.5-flash-lite")
         self.assertEqual(changed_lines, 400)
         self.assertIn("#issuecomment-999", url)
+
+    def test_synchronize_push_summarizes_only_new_diff_and_appends_changelog(self):
+        prior_changelog = [
+            {
+                "sha": "1111111",
+                "event": "opened",
+                "title": "feat: initial cache",
+                "summary": "Adds initial cache module.",
+            }
+        ]
+        prior_comment = (
+            f"{rev_mod.AUTO_SUMMARY_MARKER}\n"
+            "## AI Pull Request Summary\n\n"
+            "### Change Log\n"
+            f"{rev_mod.encode_changelog_marker(prior_changelog)}\n"
+        )
+        calls = []
+
+        def fake_http(method: str, url: str, headers: dict[str, str], body: bytes | None):
+            calls.append((method, url, headers, body))
+            if method == "GET" and url.endswith("/pulls/30"):
+                return 200, json.dumps(
+                    {
+                        "number": 30,
+                        "state": "open",
+                        "title": "Add caching",
+                        "body": "",
+                        "user": {"login": "alice"},
+                        "base": {"ref": "main"},
+                        "head": {"ref": "feat/cache", "sha": "2222222222222222", "repo": {"full_name": "org/repo"}},
+                    }
+                )
+            if method == "GET" and "/compare/1111111111111111...2222222222222222" in url:
+                return 200, json.dumps(
+                    {
+                        "files": [
+                            {
+                                "filename": "src/retry.py",
+                                "status": "added",
+                                "additions": 12,
+                                "deletions": 0,
+                                "patch": "@@ -0,0 +1,2 @@\n+def retry():\n+    return True",
+                            }
+                        ],
+                        "commits": [
+                            {"sha": "2222222222222222", "commit": {"message": "fix: add retry helper"}},
+                        ],
+                    }
+                )
+            if method == "GET" and "/issues/30/comments" in url:
+                return 200, json.dumps([{"id": 777, "body": prior_comment}])
+            if method == "POST" and "models/gemini-3.5-flash-lite:generateContent" in url:
+                req_json = json.loads(body.decode("utf-8"))
+                user_text = req_json["contents"][0]["parts"][0]["text"]
+                self.assertIn("src/retry.py", user_text)
+                self.assertNotIn("src/cache.py", user_text)
+                self.assertIn("`2222222` fix: add retry helper", user_text)
+                inc_summary = {
+                    **SAMPLE_SUMMARY_JSON,
+                    "tldr": "Adds retry helper in src/retry.py.",
+                    "commit_changes": [
+                        {"sha": "2222222", "summary": "Adds retry helper for transient errors."},
+                    ],
+                }
+                return 200, json.dumps(
+                    {"candidates": [{"content": {"parts": [{"text": json.dumps(inc_summary)}]}}]}
+                )
+            if method == "PATCH" and url.endswith("/issues/comments/777"):
+                return 200, json.dumps({"html_url": "https://github.com/org/repo/pull/30#issuecomment-777"})
+            raise AssertionError(f"Unexpected HTTP call: {method} {url}")
+
+        rc, reviewed, url, model_used, changed_lines = rev_mod.run_gemini_review(
+            repository="org/repo",
+            pr_number="30",
+            trigger_mode="pr-created",
+            event_action="synchronize",
+            before_sha="1111111111111111",
+            after_sha="2222222222222222",
+            model="gemini-3.5-flash-lite",
+            model_tier="flash-lite",
+            thinking_level="",
+            reviewer_login="alice",
+            reviewer_prompt="",
+            comment_id="",
+            comment_kind="none",
+            comment_context="",
+            allow_fork_prs=False,
+            max_diff_chars=120000,
+            max_files=60,
+            include_globs=["*"],
+            exclude_globs=[],
+            repo_rules_file="",
+            custom_instructions="",
+            review_language="English",
+            github_token="gh-secret",
+            gemini_api_key="secret-gemini-key",
+            http_call=fake_http,
+        )
+        self.assertEqual(rc, 0)
+        self.assertTrue(reviewed)
+        self.assertEqual(model_used, "gemini-3.5-flash-lite")
+        self.assertEqual(changed_lines, 12)
+        self.assertFalse(any("/pulls/30/files" in c[1] for c in calls))
+        patch_calls = [c for c in calls if c[0] == "PATCH"]
+        self.assertEqual(len(patch_calls), 1)
+        posted = json.loads(patch_calls[0][3].decode("utf-8"))["body"]
+        self.assertIn("### Latest Changes Summary", posted)
+        self.assertIn("`1111111..2222222`", posted)
+        self.assertIn("`1111111` | `opened`", posted)
+        self.assertIn("`2222222` | `synchronize`", posted)
+        self.assertIn("Adds initial cache module.", posted)
+        self.assertIn("Adds retry helper for transient errors.", posted)
+
+    def test_rejects_missing_pr_number_before_pr_exists(self):
+        with self.assertRaises(SystemExit) as ctx:
+            rev_mod.run_gemini_review(
+                repository="org/repo",
+                pr_number="",
+                trigger_mode="pr-created",
+                model="gemini-3.5-flash-lite",
+                model_tier="flash-lite",
+                thinking_level="",
+                reviewer_login="",
+                reviewer_prompt="",
+                comment_id="",
+                comment_kind="none",
+                comment_context="",
+                allow_fork_prs=False,
+                max_diff_chars=120000,
+                max_files=60,
+                exclude_globs=[],
+                repo_rules_file="",
+                custom_instructions="",
+                review_language="English",
+                github_token="gh-secret",
+                gemini_api_key="secret-gemini-key",
+            )
+        self.assertIn("valid open pull request number", str(ctx.exception))
 
     def test_run_gemini_review_neon_mention_blocks_fork_pr(self):
         def fork_http(method: str, url: str, headers: dict[str, str], body: bytes | None):

@@ -27,17 +27,19 @@ flowchart TD
 
 | Case | GitHub Event | Required Conditions | Model Used | Purpose |
 | :--- | :--- | :--- | :--- | :--- |
-| **Case 1: PR Created or Commit Pushed** | `pull_request` (`opened`, `synchronize`, `ready_for_review`, `reopened`) | Open PR, non-draft, same-repo, non-bot author, no `skip-ai-review` label | **Gemini 3.5 Flash-Lite** (`gemini-3.5-flash-lite`) | Structured JSON-backed PR Summary (updated in place on new commits) |
+| **Case 1: PR Created or Commit Pushed** | `pull_request` (`opened`, `synchronize`, `ready_for_review`, `reopened`) | Open PR, non-draft, same-repo, non-bot author, no `skip-ai-review` label | **Gemini 3.5 Flash-Lite** (`gemini-3.5-flash-lite`) | Initial PR summary on creation; on later `synchronize` pushes, summarizes only new changes (`before..after`) and appends each commit to `Change Log` in the same comment |
 | **Case 2a: User Calls Hydrogen** | `issue_comment` (`created` on PR), `pull_request_review_comment` (`created`), `pull_request_review` (`submitted`) | Authorized reviewer + comment contains `@hydrogen`, `@gemini-hydrogen`, `/review`, or `/ai-review` | **Gemini 4 Hydrogen** (`gemini-4-hydrogen`, `thinking=HIGH`) | On-demand follow-up review, inline Q&A, re-check after fixes |
 | **Case 2b: User Requires Neon** | Same comment / review events as Case 2a | Authorized reviewer + comment explicitly contains `@neon`, `@gemini-neon`, `/review-neon`, `/deep-review`, or `/ai-review neon` | **Gemini 4 Neon** (`gemini-4-neon`, `thinking=HIGH`) | Deep verification: edge cases, concurrency/state bugs, security, architecture, and fix snippets |
 
 ### 2. Strict Precedence & Tie-Breaking Rules
 
-1. **Hydrogen and Neon are never auto-called:** `pull_request` events (`opened`, `synchronize`, `ready_for_review`, `reopened`) always route exclusively to **Gemini 3.5 Flash-Lite** (`gemini-3.5-flash-lite`), even if the PR title or body mentions `@hydrogen` or `@neon`.
-2. **Idempotent summary updates on new commits:** Case 1 updates its existing `<!-- aivn-ai-review:auto-summary -->` comment on `synchronize` instead of posting duplicate summary comments.
-3. **Neon wins on dual mention:** If a reviewer comment mentions both Neon and Hydrogen triggers, **Neon** runs once.
-4. **No trigger = no run:** Plain PR discussion without a trigger token never calls Google AI API.
-5. **Code blocks and bot loops are ignored:** Mentions inside Markdown inline code or fenced code blocks, comments from `[bot]` accounts, and comments containing `<!-- aivn-ai-review` are always skipped.
+1. **Never run before a pull request exists:** Raw `push` events without an open PR are always blocked. AI summaries and reviews require a valid open PR number.
+2. **Incremental diff on post-PR pushes:** When `pull_request` fires `synchronize`, the runner fetches `/compare/{before}..{after}` and sends **only the new diff and new commits** to `gemini-3.5-flash-lite` (falling back to the full PR diff only if `before` was rewritten by a force-push).
+3. **Hydrogen and Neon are never auto-called:** `pull_request` events (`opened`, `synchronize`, `ready_for_review`, `reopened`) always route exclusively to **Gemini 3.5 Flash-Lite** (`gemini-3.5-flash-lite`), even if the PR title or body mentions `@hydrogen` or `@neon`.
+4. **Idempotent summary updates with Change Log history:** Case 1 updates its existing `<!-- aivn-ai-review:auto-summary -->` comment in place and appends each commit (`sha`, `event`, `title`, `summary`) to the `Change Log` table so reviewers can track changes over time.
+5. **Neon wins on dual mention:** If a reviewer comment mentions both Neon and Hydrogen triggers, **Neon** runs once.
+6. **No trigger = no run:** Plain PR discussion without a trigger token never calls Google AI API.
+7. **Code blocks and bot loops are ignored:** Mentions inside Markdown inline code or fenced code blocks, comments from `[bot]` accounts, and comments containing `<!-- aivn-ai-review` are always skipped.
 
 ### 3. Summary Structure & Anti-Slop Writing Rules
 
@@ -45,7 +47,7 @@ flowchart TD
 - To customize for a repository, copy [templates/ai-summary-rules.md](../templates/ai-summary-rules.md) to `.github/ai-summary-rules.md` (or set `summary_rules_file`).
 - Case 1 enforces `responseJsonSchema` (`PR_SUMMARY_SCHEMA`) and renders a single idempotent comment (`<!-- aivn-ai-review:auto-summary -->`) containing:
   - **Header:** `pr_type`, `risk_level`, and file/line `Scope` (without Model or Commit clutter).
-  - **Sections:** Summary, Changes, Review Focus, collapsible File Diff Manifest, Verification & Gaps, and an optional `@neon` escalation hint when `recommend_neon_review` is `true` (plain Markdown without icons or emojis).
+  - **Sections:** Summary (or Latest Changes Summary on `synchronize`), Changes, Review Focus, collapsible File Diff Manifest, Verification & Gaps, optional `@neon` escalation hint when `recommend_neon_review` is `true`, and a cumulative per-commit Change Log table.
 - All prose follows the anti-slop rules: concrete mechanisms and counts instead of marketing adjectives, no overclaims, no throat-clearing openers, no colons, semicolons, or em-dash tics in prose, and strict diff grounding.
 
 ### 4. Authorization, File Selection & Security Rules

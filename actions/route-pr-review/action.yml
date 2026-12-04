@@ -92,6 +92,15 @@ outputs:
   pr-number:
     description: Target pull request number
     value: ${{ steps.route.outputs.pr_number }}
+  event-action:
+    description: Pull request or comment action (opened, synchronize, ready_for_review, reopened, etc.)
+    value: ${{ steps.route.outputs.event_action }}
+  before-sha:
+    description: Previous PR head commit SHA on pull_request synchronize events
+    value: ${{ steps.route.outputs.before_sha }}
+  after-sha:
+    description: Current PR head commit SHA
+    value: ${{ steps.route.outputs.after_sha }}
   reviewer-login:
     description: GitHub username who triggered the review
     value: ${{ steps.route.outputs.reviewer_login }}
