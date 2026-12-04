@@ -7,6 +7,7 @@ import fnmatch
 import json
 import os
 import pathlib
+import sys
 import time
 import urllib.error
 import urllib.parse
@@ -123,6 +124,17 @@ def sanitize_output(text: str, secrets_list: list[str]) -> str:
         if secret:
             cleaned = cleaned.replace(secret, "***")
     return cleaned
+
+
+def fail(message: str, *, secrets_list: list[str] | None = None) -> None:
+    cleaned = sanitize_output(message, secrets_list or [])
+    single_line = cleaned.replace("\r", " ").replace("\n", " ").strip()
+    print(f"::error::{single_line}", file=sys.stderr)
+    summary_file = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary_file:
+        with open(summary_file, "a", encoding="utf-8") as fh:
+            fh.write(f"## Gemini AI PR Review Failed\n\n- **Error:** {cleaned}\n")
+    raise SystemExit(cleaned)
 
 
 def default_http_call(
@@ -397,8 +409,8 @@ def extract_gemini_text(response_json: dict[str, Any]) -> str:
     if not isinstance(candidates, list) or not candidates:
         block_reason = (response_json.get("promptFeedback") or {}).get("blockReason", "")
         if block_reason:
-            raise SystemExit(f"ERROR: Gemini response blocked (blockReason={block_reason}).")
-        raise SystemExit("ERROR: Gemini API returned no candidates.")
+            fail(f"ERROR: Gemini response blocked (blockReason={block_reason}).")
+        fail("ERROR: Gemini API returned no candidates.")
 
     first = candidates[0] if isinstance(candidates[0], dict) else {}
     parts = ((first.get("content") or {}).get("parts")) or []
@@ -410,7 +422,7 @@ def extract_gemini_text(response_json: dict[str, Any]) -> str:
     combined = "\n".join(texts).strip()
     if not combined:
         finish_reason = first.get("finishReason", "unknown")
-        raise SystemExit(f"ERROR: Gemini API returned empty text (finishReason={finish_reason}).")
+        fail(f"ERROR: Gemini API returned empty text (finishReason={finish_reason}).")
     return combined
 
 
@@ -461,7 +473,7 @@ def call_gemini_api(
             try:
                 parsed = json.loads(body)
             except json.JSONDecodeError as exc:
-                raise SystemExit(f"ERROR: Invalid JSON from Gemini API: {exc}") from exc
+                fail(f"ERROR: Invalid JSON from Gemini API: {exc}", secrets_list=secrets_to_redact)
             return extract_gemini_text(parsed)
 
         last_status = status
@@ -471,8 +483,9 @@ def call_gemini_api(
             continue
         break
 
-    raise SystemExit(
-        f"ERROR: Gemini API call failed for model `{model}` (HTTP {last_status}): {last_body[:1000]}"
+    fail(
+        f"ERROR: Gemini API call failed for model `{model}` (HTTP {last_status}): {last_body[:1000]}",
+        secrets_list=secrets_to_redact,
     )
 
 
@@ -666,9 +679,9 @@ def fetch_pr_files(
         url = f"{api_url.rstrip('/')}/repos/{repository}/pulls/{pr_number}/files?per_page=100&page={page}"
         status, body = http_call("GET", url, headers, None)
         if status != 200:
-            raise SystemExit(
-                f"ERROR: Failed to fetch PR #{pr_number} files (HTTP {status}): "
-                f"{sanitize_output(body, secrets_to_redact)[:500]}"
+            fail(
+                f"ERROR: Failed to fetch PR #{pr_number} files (HTTP {status}): {body[:500]}",
+                secrets_list=secrets_to_redact,
             )
         batch = json.loads(body)
         if not isinstance(batch, list) or not batch:
@@ -718,9 +731,9 @@ def post_or_update_pr_comment(
         status, resp_body = http_call("POST", base_comments_url, headers, payload)
 
     if status not in (200, 201):
-        raise SystemExit(
-            f"ERROR: Failed to post PR comment on #{pr_number} (HTTP {status}): "
-            f"{sanitize_output(resp_body, secrets_to_redact)[:500]}"
+        fail(
+            f"ERROR: Failed to post PR comment on #{pr_number} (HTTP {status}): {resp_body[:500]}",
+            secrets_list=secrets_to_redact,
         )
     try:
         return str(json.loads(resp_body).get("html_url", ""))
@@ -787,14 +800,14 @@ def run_gemini_review(
     secrets_list = [github_token, gemini_api_key]
 
     if not github_token:
-        raise SystemExit("ERROR: Missing GITHUB_TOKEN.")
+        fail("ERROR: Missing GITHUB_TOKEN.", secrets_list=secrets_list)
 
     pr_url = f"{api_url.rstrip('/')}/repos/{repository}/pulls/{pr_number}"
     status, pr_body_raw = sender("GET", pr_url, _gh_headers(github_token), None)
     if status != 200:
-        raise SystemExit(
-            f"ERROR: Failed to fetch PR #{pr_number} metadata (HTTP {status}): "
-            f"{sanitize_output(pr_body_raw, secrets_list)[:500]}"
+        fail(
+            f"ERROR: Failed to fetch PR #{pr_number} metadata (HTTP {status}): {pr_body_raw[:500]}",
+            secrets_list=secrets_list,
         )
     pr_data = json.loads(pr_body_raw)
 
@@ -877,7 +890,7 @@ def run_gemini_review(
         return 0, False, "", selected_model, changed_lines
 
     if not gemini_api_key:
-        raise SystemExit("ERROR: Missing GEMINI_API_KEY secret.")
+        fail("ERROR: Missing GEMINI_API_KEY secret.", secrets_list=secrets_list)
 
     response_schema = PR_SUMMARY_SCHEMA if trigger_mode == "pr-created" else None
     raw_output = call_gemini_api(
