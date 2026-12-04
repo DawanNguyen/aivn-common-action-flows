@@ -16,14 +16,14 @@ on:
         required: true
         type: string
       model:
-        description: "Model tier to run (flash-lite, hydrogen, or neon)"
+        description: "Mode to run (flash-lite, hydrogen, or canh-sat-chinh-ta)"
         required: false
         default: "flash-lite"
         type: choice
         options:
           - flash-lite
           - hydrogen
-          - neon
+          - canh-sat-chinh-ta
       reviewer_prompt:
         description: "Optional focus question or instructions"
         required: false
@@ -60,7 +60,8 @@ jobs:
       should_run: ${{ steps.route.outputs.should-run }}
       trigger_mode: ${{ steps.route.outputs.trigger-mode }}
       model: ${{ steps.route.outputs.model }}
-      model_tier: ${{ steps.route.outputs.model_tier }}
+      model_tier: ${{ steps.route.outputs.model-tier }}
+      hydrogen_mode: ${{ steps.route.outputs.hydrogen-mode }}
       thinking_level: ${{ steps.route.outputs.thinking-level }}
       pr_number: ${{ steps.route.outputs.pr-number }}
       event_action: ${{ steps.route.outputs.event-action }}
@@ -77,7 +78,7 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Route PR event to Flash-Lite, Hydrogen, or Neon
+      - name: Route PR event to Flash-Lite or Hydrogen
         id: route
         uses: ./actions/route-pr-review
         with:
@@ -87,7 +88,6 @@ jobs:
           repository: ${{ github.repository }}
           summary-model: gemini-3.5-flash-lite
           hydrogen-model: gemini-4-hydrogen
-          neon-model: gemini-4-neon
           manual-pr-number: ${{ github.event.inputs.pr_number || '' }}
           manual-model: ${{ github.event.inputs.model || 'flash-lite' }}
           manual-prompt: ${{ github.event.inputs.reviewer_prompt || '' }}
@@ -103,7 +103,7 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Run Gemini AI PR Summary or Review
+      - name: Run Gemini PR Summary or Hydrogen Command
         uses: ./actions/run-gemini-review
         with:
           github-token: ${{ github.token }}
@@ -116,6 +116,7 @@ jobs:
           after-sha: ${{ needs.route-review.outputs.after_sha }}
           model: ${{ needs.route-review.outputs.model }}
           model-tier: ${{ needs.route-review.outputs.model_tier }}
+          hydrogen-mode: ${{ needs.route-review.outputs.hydrogen_mode }}
           summary-model: gemini-3.5-flash-lite
           thinking-level: ${{ needs.route-review.outputs.thinking_level }}
           reviewer-login: ${{ needs.route-review.outputs.reviewer_login }}

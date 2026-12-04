@@ -1,5 +1,5 @@
-name: Route Pull Request AI Review
-description: Evaluate trigger rules, authorization, and mention syntax to route PR summaries to Gemini 3.5 Flash-Lite and reviewer mentions to Gemini 4 Hydrogen or Neon.
+name: Route Pull Request AI Summary and Review
+description: Evaluate trigger rules, authorization, and mention commands to route PR summaries to Gemini 3.5 Flash-Lite and reviewer commands to Gemini 4 Hydrogen.
 
 inputs:
   event-name:
@@ -21,23 +21,19 @@ inputs:
     required: false
     default: "gemini-3.5-flash-lite"
   hydrogen-model:
-    description: Google AI API model ID for Gemini 4 Hydrogen (reviewer-called only)
+    description: Google AI API model ID for Gemini 4 Hydrogen (reviewer-called commands only)
     required: false
     default: "gemini-4-hydrogen"
-  neon-model:
-    description: Google AI API model ID for Gemini 4 Neon (reviewer-called only)
-    required: false
-    default: "gemini-4-neon"
   hydrogen-triggers:
-    description: Comma-separated mention tokens or commands that invoke Gemini 4 Hydrogen
+    description: Comma-separated mention tokens or commands for general Gemini 4 Hydrogen PR review
     required: false
     default: "@hydrogen,@gemini-hydrogen,/review,/ai-review"
-  neon-triggers:
-    description: Comma-separated mention tokens or commands that invoke Gemini 4 Neon
+  canh-sat-triggers:
+    description: Comma-separated mention tokens or commands for Gemini 4 Hydrogen EN/VI grammar and AI-slop check
     required: false
-    default: "@neon,@gemini-neon,/review-neon,/deep-review"
+    default: "@CanhSatChinhTa,/canh-sat-chinh-ta"
   allowed-associations:
-    description: Comma-separated GitHub author_association values permitted to invoke mention reviews
+    description: Comma-separated GitHub author_association values permitted to invoke Hydrogen commands
     required: false
     default: "OWNER,MEMBER,COLLABORATOR"
   skip-drafts:
@@ -53,11 +49,7 @@ inputs:
     required: false
     default: "false"
   hydrogen-thinking-level:
-    description: Thinking level for reviewer-mentioned Hydrogen reviews (LOW, MEDIUM, HIGH, XHIGH)
-    required: false
-    default: "HIGH"
-  neon-thinking-level:
-    description: Thinking level for reviewer-required Neon reviews (LOW, MEDIUM, HIGH, XHIGH)
+    description: Thinking level for Gemini 4 Hydrogen commands (LOW, MEDIUM, HIGH, XHIGH)
     required: false
     default: "HIGH"
   manual-pr-number:
@@ -65,7 +57,7 @@ inputs:
     required: false
     default: ""
   manual-model:
-    description: Model tier when invoked via workflow_dispatch (flash-lite, hydrogen, or neon)
+    description: Mode when invoked via workflow_dispatch (flash-lite, hydrogen, or canh-sat-chinh-ta)
     required: false
     default: "flash-lite"
   manual-prompt:
@@ -81,11 +73,14 @@ outputs:
     description: Trigger category (pr-created, reviewer-mention, manual, or skipped)
     value: ${{ steps.route.outputs.trigger_mode }}
   model:
-    description: Selected Google AI API model ID
+    description: Selected Google AI API model ID (gemini-3.5-flash-lite or gemini-4-hydrogen)
     value: ${{ steps.route.outputs.model }}
   model-tier:
-    description: Friendly tier name (flash-lite, hydrogen, or neon)
+    description: Friendly tier name (flash-lite or hydrogen)
     value: ${{ steps.route.outputs.model_tier }}
+  hydrogen-mode:
+    description: Hydrogen command mode (review, canh-sat-chinh-ta, or empty)
+    value: ${{ steps.route.outputs.hydrogen_mode }}
   thinking-level:
     description: Configured thinking level (LOW, MEDIUM, HIGH, XHIGH, or empty for flash-lite)
     value: ${{ steps.route.outputs.thinking_level }}
@@ -123,7 +118,7 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Evaluate AI PR review routing rules
+    - name: Evaluate PR summary and Hydrogen routing rules
       id: route
       shell: bash
       env:
@@ -133,15 +128,13 @@ runs:
         INPUT_REPOSITORY: ${{ inputs.repository }}
         INPUT_SUMMARY_MODEL: ${{ inputs.summary-model }}
         INPUT_HYDROGEN_MODEL: ${{ inputs.hydrogen-model }}
-        INPUT_NEON_MODEL: ${{ inputs.neon-model }}
         INPUT_HYDROGEN_TRIGGERS: ${{ inputs.hydrogen-triggers }}
-        INPUT_NEON_TRIGGERS: ${{ inputs.neon-triggers }}
+        INPUT_CANH_SAT_TRIGGERS: ${{ inputs.canh-sat-triggers }}
         INPUT_ALLOWED_ASSOCIATIONS: ${{ inputs.allowed-associations }}
         INPUT_SKIP_DRAFTS: ${{ inputs.skip-drafts }}
         INPUT_SKIP_LABEL: ${{ inputs.skip-label }}
         INPUT_ALLOW_FORK_PRS: ${{ inputs.allow-fork-prs }}
         INPUT_HYDROGEN_THINKING_LEVEL: ${{ inputs.hydrogen-thinking-level }}
-        INPUT_NEON_THINKING_LEVEL: ${{ inputs.neon-thinking-level }}
         INPUT_MANUAL_PR_NUMBER: ${{ inputs.manual-pr-number }}
         INPUT_MANUAL_MODEL: ${{ inputs.manual-model }}
         INPUT_MANUAL_PROMPT: ${{ inputs.manual-prompt }}

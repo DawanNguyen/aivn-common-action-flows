@@ -1,25 +1,23 @@
 #!/usr/bin/env python3
-"""Evaluate PR AI review routing rules for Gemini 4 Hydrogen and Gemini 4 Neon.
+"""Evaluate PR summary and Hydrogen command routing rules (Flash-Lite + Hydrogen only).
 
 Routing & Model Policy:
   Case 1 (PR Created or New Commit Pushed -> Summary):
     - Events: `pull_request` with action in {opened, synchronize, ready_for_review, reopened}
     - Model: ALWAYS Gemini 3.5 Flash-Lite (`gemini-3.5-flash-lite`).
-      NEVER auto-calls Gemini 4 Hydrogen or Gemini 4 Neon.
+      NEVER auto-calls Gemini 4 Hydrogen.
     - Guards: open PR, non-draft (unless skip_drafts=false), same-repo (unless allow_fork_prs=true),
       non-bot author, and no opt-out label (`skip-ai-review`).
 
-  Case 2 (Reviewer Mention / Required):
+  Case 2 (User / Reviewer Calls Hydrogen):
     - Events: `issue_comment` (created on PR), `pull_request_review_comment` (created),
       `pull_request_review` (submitted)
     - Authorization: commenter `author_association` must be in `allowed_associations`
       (default: OWNER, MEMBER, COLLABORATOR) and commenter must not be a bot.
-    - Model selection (user-called only):
-      * Gemini 4 Neon (`gemini-4-neon`): ONLY when explicitly requested via a Neon trigger
-        (e.g. `@neon`, `@gemini-neon`, `/review-neon`, `/deep-review`, `/ai-review neon`).
-        Takes precedence if both Neon and Hydrogen are mentioned in the same comment.
-      * Gemini 4 Hydrogen (`gemini-4-hydrogen`): ONLY when explicitly called via a Hydrogen trigger
-        (e.g. `@hydrogen`, `@gemini-hydrogen`, `/review`, `/ai-review`).
+    - Model: ALWAYS Gemini 4 Hydrogen (`gemini-4-hydrogen`), dispatched by command mode:
+      * `canh-sat-chinh-ta`: `@CanhSatChinhTa` / `/canh-sat-chinh-ta` — checks English & Vietnamese
+        grammar/spelling and AI slop terms against `ai-slop-rules.md`.
+      * `review`: `@hydrogen` / `@gemini-hydrogen` / `/review` / `/ai-review` — general PR Q&A and review.
       * No trigger present -> skipped cleanly (no API call).
 """
 
@@ -44,7 +42,8 @@ class RoutingDecision:
     should_run: bool
     trigger_mode: str  # pr-created | reviewer-mention | manual | skipped
     model: str
-    model_tier: str  # flash-lite | hydrogen | neon | ""
+    model_tier: str  # flash-lite | hydrogen | ""
+    hydrogen_mode: str  # review | canh-sat-chinh-ta | ""
     thinking_level: str
     pr_number: str
     event_action: str
@@ -79,53 +78,45 @@ def strip_code_blocks(text: str) -> str:
 
 def _compile_token_pattern(token: str) -> re.Pattern[str]:
     escaped = re.escape(token.strip())
-    # Match token on non-identifier boundaries so `@neon` does not match `@neon2` or `foo@neon`.
     return re.compile(rf"(?<![\w/@-]){escaped}(?![\w-])", re.IGNORECASE)
 
 
-def extract_mention(
+def extract_hydrogen_command(
     body: str,
     *,
     hydrogen_triggers: list[str],
-    neon_triggers: list[str],
+    canh_sat_triggers: list[str],
 ) -> tuple[str | None, str]:
-    """Return (tier, extracted_prompt) where tier is 'neon', 'hydrogen', or None.
+    """Return (hydrogen_mode, extracted_prompt) where mode is 'canh-sat-chinh-ta', 'review', or None.
 
-    Neon always takes precedence when both tiers appear in the same comment.
-    Also recognizes `/ai-review neon` / `/review neon` style explicit Neon calls.
+    Specific Hydrogen commands (such as `@CanhSatChinhTa`) take precedence over generic `@hydrogen`.
     """
     if not body or not body.strip():
         return None, ""
 
     searchable = strip_code_blocks(body)
 
-    # Check explicit `/ai-review neon` or `/review neon` first, plus configured Neon triggers.
-    explicit_neon_subcmd = re.compile(
-        r"(?<![\w/@-])/(?:ai-review|review)\s+neon(?![\w-])",
-        re.IGNORECASE,
-    )
-    neon_matched = bool(explicit_neon_subcmd.search(searchable))
-    neon_patterns = [_compile_token_pattern(tok) for tok in sorted(neon_triggers, key=len, reverse=True)]
-    if any(p.search(searchable) for p in neon_patterns):
-        neon_matched = True
+    canh_sat_patterns = [
+        _compile_token_pattern(tok) for tok in sorted(canh_sat_triggers, key=len, reverse=True)
+    ]
+    canh_sat_matched = any(p.search(searchable) for p in canh_sat_patterns)
 
     hydrogen_patterns = [
         _compile_token_pattern(tok) for tok in sorted(hydrogen_triggers, key=len, reverse=True)
     ]
     hydrogen_matched = any(p.search(searchable) for p in hydrogen_patterns)
 
-    if not neon_matched and not hydrogen_matched:
+    if not canh_sat_matched and not hydrogen_matched:
         return None, ""
 
-    tier = "neon" if neon_matched else "hydrogen"
+    mode = "canh-sat-chinh-ta" if canh_sat_matched else "review"
 
-    # Strip matched command/mention tokens from the original body to form clean reviewer instructions.
-    cleaned = explicit_neon_subcmd.sub(" ", body)
-    for pattern in neon_patterns + hydrogen_patterns:
+    cleaned = body
+    for pattern in canh_sat_patterns + hydrogen_patterns:
         cleaned = pattern.sub(" ", cleaned)
     cleaned = re.sub(r"[ \t]+", " ", cleaned)
     cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
-    return tier, cleaned
+    return mode, cleaned
 
 
 def _is_bot_user(user: dict[str, Any] | None) -> bool:
@@ -142,6 +133,7 @@ def _skipped(reason: str, *, pr_number: str = "", comment_kind: str = "none") ->
         trigger_mode="skipped",
         model="",
         model_tier="",
+        hydrogen_mode="",
         thinking_level="",
         pr_number=pr_number,
         event_action="",
@@ -164,22 +156,20 @@ def evaluate_routing(
     repository: str,
     summary_model: str = "gemini-3.5-flash-lite",
     hydrogen_model: str = "gemini-4-hydrogen",
-    neon_model: str = "gemini-4-neon",
     hydrogen_triggers: list[str] | None = None,
-    neon_triggers: list[str] | None = None,
+    canh_sat_triggers: list[str] | None = None,
     allowed_associations: list[str] | None = None,
     skip_drafts: bool = True,
     skip_label: str = "skip-ai-review",
     allow_fork_prs: bool = False,
     hydrogen_thinking_level: str = "HIGH",
-    neon_thinking_level: str = "HIGH",
     manual_pr_number: str = "",
     manual_model: str = "flash-lite",
     manual_prompt: str = "",
 ) -> RoutingDecision:
     """Evaluate routing rules and return a RoutingDecision."""
     h_triggers = hydrogen_triggers or ["@hydrogen", "@gemini-hydrogen", "/review", "/ai-review"]
-    n_triggers = neon_triggers or ["@neon", "@gemini-neon", "/review-neon", "/deep-review"]
+    cs_triggers = canh_sat_triggers or ["@CanhSatChinhTa", "/canh-sat-chinh-ta"]
     allowed_assoc = {a.upper() for a in (allowed_associations or ["OWNER", "MEMBER", "COLLABORATOR"])}
 
     ev = event_name.strip()
@@ -188,22 +178,24 @@ def evaluate_routing(
     if ev == "push":
         return _skipped("Skipped: push events before or outside a pull request are never reviewed.")
 
-    # Manual workflow_dispatch trigger (for team testing / ad-hoc runs)
     if ev == "workflow_dispatch":
         pr_num = manual_pr_number.strip().lstrip("#")
         if not pr_num.isdigit():
             return _skipped(f"Skipped: invalid or empty workflow_dispatch pr_number `{manual_pr_number}`.")
-        requested_tier = manual_model.strip().lower()
-        if requested_tier == "neon":
-            tier = "neon"
-            model_id = neon_model
-            thinking = normalize_thinking_level(neon_thinking_level, "HIGH")
-        elif requested_tier == "hydrogen":
+        requested = manual_model.strip().lower()
+        if requested in ("hydrogen", "review"):
             tier = "hydrogen"
+            h_mode = "review"
+            model_id = hydrogen_model
+            thinking = normalize_thinking_level(hydrogen_thinking_level, "HIGH")
+        elif requested in ("canh-sat-chinh-ta", "canhsatchinhta"):
+            tier = "hydrogen"
+            h_mode = "canh-sat-chinh-ta"
             model_id = hydrogen_model
             thinking = normalize_thinking_level(hydrogen_thinking_level, "HIGH")
         else:
             tier = "flash-lite"
+            h_mode = ""
             model_id = summary_model
             thinking = ""
         actor = str(payload.get("sender", {}).get("login", "") or os.environ.get("GITHUB_ACTOR", ""))
@@ -212,6 +204,7 @@ def evaluate_routing(
             trigger_mode="manual",
             model=model_id,
             model_tier=tier,
+            hydrogen_mode=h_mode,
             thinking_level=thinking,
             pr_number=pr_num,
             event_action="manual",
@@ -222,10 +215,10 @@ def evaluate_routing(
             comment_id="",
             comment_kind="none",
             comment_context="",
-            reason=f"Manual workflow_dispatch review on PR #{pr_num} using {model_id} (thinking={thinking}).",
+            reason=f"Manual workflow_dispatch on PR #{pr_num} using {model_id} (mode={h_mode or 'summary'}).",
         )
 
-    # Case 1: Pull Request Created or Updated (opened, synchronize, ready_for_review, reopened) -> ALWAYS Flash-Lite
+    # Case 1: Pull Request Created or Updated -> ALWAYS Gemini 3.5 Flash-Lite
     if ev == "pull_request":
         pr = payload.get("pull_request")
         if not isinstance(pr, dict):
@@ -245,7 +238,7 @@ def evaluate_routing(
 
         if skip_drafts and bool(pr.get("draft", False)):
             return _skipped(
-                f"Skipped: PR #{pr_num} is a draft (will auto-review when marked ready_for_review).",
+                f"Skipped: PR #{pr_num} is a draft (will auto-summarize when marked ready_for_review).",
                 pr_number=pr_num,
             )
 
@@ -277,6 +270,7 @@ def evaluate_routing(
             trigger_mode="pr-created",
             model=summary_model,
             model_tier="flash-lite",
+            hydrogen_mode="",
             thinking_level="",
             pr_number=pr_num,
             event_action=action,
@@ -289,11 +283,11 @@ def evaluate_routing(
             comment_context="",
             reason=(
                 f"Case 1 (PR {action}): routed PR #{pr_num} to Gemini 3.5 Flash-Lite ({summary_model}); "
-                "Hydrogen and Neon only run on explicit user call."
+                "Hydrogen only runs on explicit user command."
             ),
         )
 
-    # Case 2: Reviewer Mention / Command on PR comment, inline review comment, or review submission
+    # Case 2: User Calls Hydrogen (@CanhSatChinhTa, @hydrogen, /review, etc.)
     if ev in ("issue_comment", "pull_request_review_comment", "pull_request_review"):
         if ev == "pull_request_review":
             expected_action = "submitted"
@@ -317,7 +311,6 @@ def evaluate_routing(
         if not isinstance(target_obj, dict):
             return _skipped(f"Skipped: missing comment/review payload for `{ev}`.", comment_kind=comment_kind)
 
-        # Determine PR number and validate PR status
         pr_obj = payload.get("pull_request")
         issue_obj = payload.get("issue")
 
@@ -360,19 +353,19 @@ def evaluate_routing(
         body = str(target_obj.get("body") or "")
         if AI_MARKER_PREFIX in body:
             return _skipped(
-                "Skipped: comment contains AI review self-marker (loop guard).",
+                "Skipped: comment contains self-marker (loop guard).",
                 pr_number=pr_num,
                 comment_kind=comment_kind,
             )
 
-        tier, reviewer_prompt = extract_mention(
+        h_mode, reviewer_prompt = extract_hydrogen_command(
             body,
             hydrogen_triggers=h_triggers,
-            neon_triggers=n_triggers,
+            canh_sat_triggers=cs_triggers,
         )
-        if tier is None:
+        if h_mode is None:
             return _skipped(
-                f"Skipped: comment on PR #{pr_num} does not mention Hydrogen or Neon triggers.",
+                f"Skipped: comment on PR #{pr_num} does not mention a Hydrogen command.",
                 pr_number=pr_num,
                 comment_kind=comment_kind,
             )
@@ -386,12 +379,7 @@ def evaluate_routing(
                 comment_kind=comment_kind,
             )
 
-        model_id = neon_model if tier == "neon" else hydrogen_model
-        thinking = (
-            normalize_thinking_level(neon_thinking_level, "HIGH")
-            if tier == "neon"
-            else normalize_thinking_level(hydrogen_thinking_level, "HIGH")
-        )
+        thinking = normalize_thinking_level(hydrogen_thinking_level, "HIGH")
         comment_id = str(target_obj.get("id", "")).strip()
 
         context_lines: list[str] = []
@@ -408,8 +396,9 @@ def evaluate_routing(
         return RoutingDecision(
             should_run=True,
             trigger_mode="reviewer-mention",
-            model=model_id,
-            model_tier=tier,
+            model=hydrogen_model,
+            model_tier="hydrogen",
+            hydrogen_mode=h_mode,
             thinking_level=thinking,
             pr_number=pr_num,
             event_action=action,
@@ -421,8 +410,8 @@ def evaluate_routing(
             comment_kind=comment_kind,
             comment_context="\n".join(context_lines),
             reason=(
-                f"Case 2 (Reviewer @{commenter_login} requested {tier}): "
-                f"routed PR #{pr_num} to {model_id} (thinking={thinking})."
+                f"Case 2 (User @{commenter_login} called Hydrogen `{h_mode}`): "
+                f"routed PR #{pr_num} to {hydrogen_model} (thinking={thinking})."
             ),
         )
 
@@ -439,6 +428,7 @@ def write_github_output(decision: RoutingDecision) -> None:
         "trigger_mode": decision.trigger_mode,
         "model": decision.model,
         "model_tier": decision.model_tier,
+        "hydrogen_mode": decision.hydrogen_mode,
         "thinking_level": decision.thinking_level,
         "pr_number": decision.pr_number,
         "event_action": decision.event_action,
@@ -462,12 +452,14 @@ def write_github_output(decision: RoutingDecision) -> None:
 
 def write_summary(decision: RoutingDecision) -> None:
     lines = [
-        "## AI PR Review Router",
+        "## PR Summary & Hydrogen Router",
         "",
-        f"- **Run AI Review:** `{'yes' if decision.should_run else 'no'}`",
+        f"- **Run:** `{'yes' if decision.should_run else 'no'}`",
         f"- **Trigger Mode:** `{decision.trigger_mode}`",
         f"- **Pull Request:** `{('#' + decision.pr_number) if decision.pr_number else '(none)'}`",
-        f"- **Model:** `{decision.model or '(none)'}` (`{decision.model_tier or '-'}`)",
+        f"- **Model:** `{decision.model or '(none)'}` (`{decision.model_tier or '-'}`"
+        + (f", mode=`{decision.hydrogen_mode}`" if decision.hydrogen_mode else "")
+        + ")",
         f"- **Thinking Level:** `{decision.thinking_level or '-'}`",
         f"- **Details:** {decision.reason}",
     ]
@@ -514,15 +506,13 @@ def main() -> int:
         summary_model=os.environ.get("INPUT_SUMMARY_MODEL", "gemini-3.5-flash-lite").strip()
         or "gemini-3.5-flash-lite",
         hydrogen_model=os.environ.get("INPUT_HYDROGEN_MODEL", "gemini-4-hydrogen").strip() or "gemini-4-hydrogen",
-        neon_model=os.environ.get("INPUT_NEON_MODEL", "gemini-4-neon").strip() or "gemini-4-neon",
         hydrogen_triggers=parse_csv(os.environ.get("INPUT_HYDROGEN_TRIGGERS", "")),
-        neon_triggers=parse_csv(os.environ.get("INPUT_NEON_TRIGGERS", "")),
+        canh_sat_triggers=parse_csv(os.environ.get("INPUT_CANH_SAT_TRIGGERS", "")),
         allowed_associations=parse_csv(os.environ.get("INPUT_ALLOWED_ASSOCIATIONS", "")),
         skip_drafts=parse_bool(os.environ.get("INPUT_SKIP_DRAFTS", "true")),
         skip_label=os.environ.get("INPUT_SKIP_LABEL", "skip-ai-review").strip(),
         allow_fork_prs=parse_bool(os.environ.get("INPUT_ALLOW_FORK_PRS", "false")),
         hydrogen_thinking_level=os.environ.get("INPUT_HYDROGEN_THINKING_LEVEL", "HIGH"),
-        neon_thinking_level=os.environ.get("INPUT_NEON_THINKING_LEVEL", "HIGH"),
         manual_pr_number=os.environ.get("INPUT_MANUAL_PR_NUMBER", ""),
         manual_model=os.environ.get("INPUT_MANUAL_MODEL", "flash-lite"),
         manual_prompt=os.environ.get("INPUT_MANUAL_PROMPT", ""),

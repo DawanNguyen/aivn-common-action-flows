@@ -16,8 +16,6 @@ When `trigger_mode` is `pr-created`, return a single JSON object matching this c
 - `review_focus` (array of objects), hotspots for reviewers to verify first, each with `severity` (`critical | attention | note`), `file`, optional `line_hint` (symbol or line range from the diff), and `point` (concrete bug risk, edge case, invariant, or contract mismatch).
 - `checks_and_gaps` (object), containing `tests_included` (boolean), `docs_updated` (boolean), `breaking_change` (boolean), and `missing_items` (array of strings listing concrete missing unit tests, error-path checks, or schema/doc updates).
 - `commit_changes` (array of objects), one entry per commit listed under `Commits to Summarize`, each with `sha` (7-character commit SHA) and `summary` (one short sentence stating what that commit changed).
-- `recommend_neon_review` (boolean), `true` only when subtle concurrency, security, math, or architectural risk warrants a human reviewer calling `@neon`.
-- `recommend_neon_reason` (string), short reason when `recommend_neon_review` is `true`, otherwise empty string.
 
 ## 2. Writing Style Rules (Anti-Slop)
 

@@ -1,7 +1,7 @@
 # Copy this file to `.github/workflows/pr-summary.yml` in any repository.
 # Requires repository secret `GEMINI_API_KEY` (Google AI API).
 # Case 1 (PR created or updated with new commits): posts/updates PR Summary using `gemini-3.5-flash-lite`.
-# Case 2 (Reviewer mention only): calls `gemini-4-hydrogen` (`@hydrogen`, `/review`) or `gemini-4-neon` (`@neon`, `/deep-review`).
+# Case 2 (User calls Hydrogen): `@CanhSatChinhTa` (EN/VI grammar + AI slop check) or `@hydrogen` / `/review` (PR Q&A).
 name: pr-summary
 
 on:
@@ -20,14 +20,14 @@ on:
         required: true
         type: string
       model:
-        description: "Model tier to run (flash-lite, hydrogen, or neon)"
+        description: "Mode to run (flash-lite, hydrogen, or canh-sat-chinh-ta)"
         required: false
         default: "flash-lite"
         type: choice
         options:
           - flash-lite
           - hydrogen
-          - neon
+          - canh-sat-chinh-ta
       reviewer_prompt:
         description: "Optional focus question or instructions"
         required: false
@@ -63,16 +63,14 @@ jobs:
     with:
       summary_model: gemini-3.5-flash-lite
       hydrogen_model: gemini-4-hydrogen
-      neon_model: gemini-4-neon
       hydrogen_triggers: "@hydrogen,@gemini-hydrogen,/review,/ai-review"
-      neon_triggers: "@neon,@gemini-neon,/review-neon,/deep-review"
+      canh_sat_triggers: "@CanhSatChinhTa,/canh-sat-chinh-ta"
       allowed_associations: "OWNER,MEMBER,COLLABORATOR"
       skip_drafts: true
       skip_label: skip-ai-review
       allow_fork_prs: false
       include_globs: "*"
       hydrogen_thinking_level: HIGH
-      neon_thinking_level: HIGH
       review_language: English
       manual_pr_number: ${{ github.event.inputs.pr_number || '' }}
       manual_model: ${{ github.event.inputs.model || 'flash-lite' }}

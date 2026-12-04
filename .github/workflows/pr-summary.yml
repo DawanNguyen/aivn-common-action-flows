@@ -9,27 +9,22 @@ on:
         default: "gemini-3.5-flash-lite"
         type: string
       hydrogen_model:
-        description: "Google AI API model ID for Gemini 4 Hydrogen (triggered ONLY when called by a reviewer)"
+        description: "Google AI API model ID for Gemini 4 Hydrogen (triggered ONLY when called by a user)"
         required: false
         default: "gemini-4-hydrogen"
         type: string
-      neon_model:
-        description: "Google AI API model ID for Gemini 4 Neon (triggered ONLY when required by a reviewer)"
-        required: false
-        default: "gemini-4-neon"
-        type: string
       hydrogen_triggers:
-        description: "Comma-separated mention tokens or commands that invoke Gemini 4 Hydrogen"
+        description: "Comma-separated mention tokens or commands for general Gemini 4 Hydrogen PR review"
         required: false
         default: "@hydrogen,@gemini-hydrogen,/review,/ai-review"
         type: string
-      neon_triggers:
-        description: "Comma-separated mention tokens or commands that invoke Gemini 4 Neon"
+      canh_sat_triggers:
+        description: "Comma-separated mention tokens or commands for Gemini 4 Hydrogen EN/VI grammar and AI-slop check"
         required: false
-        default: "@neon,@gemini-neon,/review-neon,/deep-review"
+        default: "@CanhSatChinhTa,/canh-sat-chinh-ta"
         type: string
       allowed_associations:
-        description: "Comma-separated GitHub author_association values permitted to trigger mention reviews"
+        description: "Comma-separated GitHub author_association values permitted to trigger Hydrogen commands"
         required: false
         default: "OWNER,MEMBER,COLLABORATOR"
         type: string
@@ -49,12 +44,7 @@ on:
         default: false
         type: boolean
       hydrogen_thinking_level:
-        description: "Thinking level for reviewer-called Hydrogen reviews (LOW, MEDIUM, HIGH, XHIGH)"
-        required: false
-        default: "HIGH"
-        type: string
-      neon_thinking_level:
-        description: "Thinking level for reviewer-required Neon reviews (LOW, MEDIUM, HIGH, XHIGH)"
+        description: "Thinking level for Gemini 4 Hydrogen commands (LOW, MEDIUM, HIGH, XHIGH)"
         required: false
         default: "HIGH"
         type: string
@@ -88,6 +78,11 @@ on:
         required: false
         default: ".github/ai-summary-rules.md"
         type: string
+      slop_rules_file:
+        description: "Optional relative repo file overriding the built-in bilingual ai-slop-rules.md"
+        required: false
+        default: ".github/ai-slop-rules.md"
+        type: string
       repo_rules_file:
         description: "Optional relative file path in the repo containing custom AI review guidelines"
         required: false
@@ -99,7 +94,7 @@ on:
         default: ""
         type: string
       review_language:
-        description: "Language used for the posted PR summary or review (e.g. English, Vietnamese)"
+        description: "Language used for the posted PR summary or general review (e.g. English, Vietnamese)"
         required: false
         default: "English"
         type: string
@@ -109,7 +104,7 @@ on:
         default: ""
         type: string
       manual_model:
-        description: "Model tier when invoked manually via workflow_dispatch (flash-lite, hydrogen, or neon)"
+        description: "Mode when invoked manually via workflow_dispatch (flash-lite, hydrogen, or canh-sat-chinh-ta)"
         required: false
         default: "flash-lite"
         type: string
@@ -125,7 +120,7 @@ on:
         type: boolean
     secrets:
       GEMINI_API_KEY:
-        description: "Google AI API key used to call Gemini 3.5 Flash-Lite, Gemini 4 Hydrogen, and Gemini 4 Neon"
+        description: "Google AI API key used to call Gemini 3.5 Flash-Lite and Gemini 4 Hydrogen"
         required: true
 
 permissions:
@@ -140,6 +135,7 @@ jobs:
       trigger_mode: ${{ steps.route.outputs.trigger-mode }}
       model: ${{ steps.route.outputs.model }}
       model_tier: ${{ steps.route.outputs.model-tier }}
+      hydrogen_mode: ${{ steps.route.outputs.hydrogen-mode }}
       thinking_level: ${{ steps.route.outputs.thinking-level }}
       pr_number: ${{ steps.route.outputs.pr-number }}
       event_action: ${{ steps.route.outputs.event-action }}
@@ -151,7 +147,7 @@ jobs:
       comment_kind: ${{ steps.route.outputs.comment-kind }}
       comment_context: ${{ steps.route.outputs.comment-context }}
     steps:
-      - name: Route PR event to Flash-Lite, Hydrogen, or Neon
+      - name: Route PR event to Flash-Lite or Hydrogen
         id: route
         uses: DawanNguyen/aivn-common-action-flows/actions/route-pr-review@v1
         with:
@@ -161,15 +157,13 @@ jobs:
           repository: ${{ github.repository }}
           summary-model: ${{ inputs.summary_model }}
           hydrogen-model: ${{ inputs.hydrogen_model }}
-          neon-model: ${{ inputs.neon_model }}
           hydrogen-triggers: ${{ inputs.hydrogen_triggers }}
-          neon-triggers: ${{ inputs.neon_triggers }}
+          canh-sat-triggers: ${{ inputs.canh_sat_triggers }}
           allowed-associations: ${{ inputs.allowed_associations }}
           skip-drafts: ${{ inputs.skip_drafts }}
           skip-label: ${{ inputs.skip_label }}
           allow-fork-prs: ${{ inputs.allow_fork_prs }}
           hydrogen-thinking-level: ${{ inputs.hydrogen_thinking_level }}
-          neon-thinking-level: ${{ inputs.neon_thinking_level }}
           manual-pr-number: ${{ inputs.manual_pr_number }}
           manual-model: ${{ inputs.manual_model }}
           manual-prompt: ${{ inputs.manual_prompt }}
@@ -184,12 +178,12 @@ jobs:
       pull-requests: write
       issues: write
     steps:
-      - name: Checkout base repository for optional review and summary rules
+      - name: Checkout base repository for optional review and slop rules
         uses: actions/checkout@v5
         with:
           fetch-depth: 1
 
-      - name: Run Gemini AI PR Summary or Review
+      - name: Run Gemini PR Summary or Hydrogen Command
         uses: DawanNguyen/aivn-common-action-flows/actions/run-gemini-review@v1
         with:
           github-token: ${{ github.token }}
@@ -202,6 +196,7 @@ jobs:
           after-sha: ${{ needs.route-review.outputs.after_sha }}
           model: ${{ needs.route-review.outputs.model }}
           model-tier: ${{ needs.route-review.outputs.model_tier }}
+          hydrogen-mode: ${{ needs.route-review.outputs.hydrogen_mode }}
           summary-model: ${{ inputs.summary_model }}
           thinking-level: ${{ needs.route-review.outputs.thinking_level }}
           reviewer-login: ${{ needs.route-review.outputs.reviewer_login }}
@@ -211,11 +206,12 @@ jobs:
           comment-context: ${{ needs.route-review.outputs.comment_context }}
           allow-fork-prs: ${{ inputs.allow_fork_prs }}
           max-diff-chars: ${{ inputs.max_diff_chars }}
-          max-files: ${{ inputs.max_files }}
+          max_files: ${{ inputs.max_files }}
           include-globs: ${{ inputs.include_globs }}
           exclude-globs: ${{ inputs.exclude_globs }}
           context-files: ${{ inputs.context_files }}
           summary-rules-file: ${{ inputs.summary_rules_file }}
+          slop-rules-file: ${{ inputs.slop_rules_file }}
           repo-rules-file: ${{ inputs.repo_rules_file }}
           custom-instructions: ${{ inputs.custom_instructions }}
           review-language: ${{ inputs.review_language }}

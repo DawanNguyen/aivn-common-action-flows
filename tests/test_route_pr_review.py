@@ -29,7 +29,7 @@ class TestRoutePrReview(unittest.TestCase):
                 "number": 42,
                 "state": "open",
                 "draft": False,
-                "title": "Even if title says @neon or @hydrogen, PR events stay Flash-Lite",
+                "title": "Even if title says @hydrogen or @CanhSatChinhTa, PR events stay Flash-Lite",
                 "user": {"login": "alice", "type": "User"},
                 "head": {"sha": "2222222222222222222222222222222222222222", "repo": {"full_name": REPO}},
                 "labels": [],
@@ -49,6 +49,7 @@ class TestRoutePrReview(unittest.TestCase):
             self.assertEqual(decision.after_sha, "2222222222222222222222222222222222222222")
             self.assertEqual(decision.model, "gemini-3.5-flash-lite")
             self.assertEqual(decision.model_tier, "flash-lite")
+            self.assertEqual(decision.hydrogen_mode, "")
             self.assertEqual(decision.thinking_level, "")
             self.assertEqual(decision.pr_number, "42")
 
@@ -117,7 +118,7 @@ class TestRoutePrReview(unittest.TestCase):
         self.assertFalse(labeled.should_run)
         self.assertIn("opt-out label", labeled.reason)
 
-    def test_case2_mention_routing_hydrogen_vs_neon_and_precedence(self):
+    def test_case2_hydrogen_commands_canh_sat_chinh_ta_and_guards(self):
         def make_comment(body: str, *, assoc: str = "MEMBER", user_type: str = "User", is_pr: bool = True):
             issue = {"number": 77, "state": "open"}
             if is_pr:
@@ -132,7 +133,7 @@ class TestRoutePrReview(unittest.TestCase):
                 },
             }
 
-        # Hydrogen call
+        # General Hydrogen review call
         d_h = route_mod.evaluate_routing(
             event_name="issue_comment",
             event_action="created",
@@ -143,41 +144,42 @@ class TestRoutePrReview(unittest.TestCase):
         self.assertEqual(d_h.trigger_mode, "reviewer-mention")
         self.assertEqual(d_h.model, "gemini-4-hydrogen")
         self.assertEqual(d_h.model_tier, "hydrogen")
+        self.assertEqual(d_h.hydrogen_mode, "review")
         self.assertEqual(d_h.reviewer_prompt, "please check error handling")
         self.assertEqual(d_h.comment_kind, "issue_comment")
 
-        # Neon explicit call
-        d_n = route_mod.evaluate_routing(
+        # Specialized Hydrogen command: @CanhSatChinhTa
+        d_cs = route_mod.evaluate_routing(
             event_name="issue_comment",
             event_action="created",
-            payload=make_comment("/deep-review audit concurrency in worker.py"),
+            payload=make_comment("@CanhSatChinhTa check docs/README.md"),
             repository=REPO,
         )
-        self.assertTrue(d_n.should_run)
-        self.assertEqual(d_n.model, "gemini-4-neon")
-        self.assertEqual(d_n.model_tier, "neon")
-        self.assertEqual(d_n.reviewer_prompt, "audit concurrency in worker.py")
+        self.assertTrue(d_cs.should_run)
+        self.assertEqual(d_cs.model, "gemini-4-hydrogen")
+        self.assertEqual(d_cs.model_tier, "hydrogen")
+        self.assertEqual(d_cs.hydrogen_mode, "canh-sat-chinh-ta")
+        self.assertEqual(d_cs.reviewer_prompt, "check docs/README.md")
 
-        # `/ai-review neon` subcommand
-        d_sub = route_mod.evaluate_routing(
-            event_name="issue_comment",
-            event_action="created",
-            payload=make_comment("/ai-review neon check API security"),
-            repository=REPO,
-        )
-        self.assertTrue(d_sub.should_run)
-        self.assertEqual(d_sub.model, "gemini-4-neon")
-        self.assertEqual(d_sub.reviewer_prompt, "check API security")
-
-        # Dual mention -> Neon wins precedence
+        # Dual command (@CanhSatChinhTa + @hydrogen) -> specific @CanhSatChinhTa mode wins
         d_both = route_mod.evaluate_routing(
             event_name="issue_comment",
             event_action="created",
-            payload=make_comment("@hydrogen was fast, now @neon please verify invariants"),
+            payload=make_comment("@hydrogen @CanhSatChinhTa check Vietnamese spelling"),
             repository=REPO,
         )
         self.assertTrue(d_both.should_run)
-        self.assertEqual(d_both.model, "gemini-4-neon")
+        self.assertEqual(d_both.model, "gemini-4-hydrogen")
+        self.assertEqual(d_both.hydrogen_mode, "canh-sat-chinh-ta")
+
+        # Removed @neon trigger -> ignored
+        d_neon = route_mod.evaluate_routing(
+            event_name="issue_comment",
+            event_action="created",
+            payload=make_comment("@neon run deep review"),
+            repository=REPO,
+        )
+        self.assertFalse(d_neon.should_run)
 
         # Plain discussion -> ignored
         d_plain = route_mod.evaluate_routing(
@@ -192,7 +194,7 @@ class TestRoutePrReview(unittest.TestCase):
         d_code = route_mod.evaluate_routing(
             event_name="issue_comment",
             event_action="created",
-            payload=make_comment("Remember you can type `@neon` if needed."),
+            payload=make_comment("Remember you can type `@CanhSatChinhTa` if needed."),
             repository=REPO,
         )
         self.assertFalse(d_code.should_run)
@@ -201,7 +203,7 @@ class TestRoutePrReview(unittest.TestCase):
         d_unauth = route_mod.evaluate_routing(
             event_name="issue_comment",
             event_action="created",
-            payload=make_comment("@neon run review", assoc="NONE"),
+            payload=make_comment("@CanhSatChinhTa run check", assoc="NONE"),
             repository=REPO,
         )
         self.assertFalse(d_unauth.should_run)
@@ -220,7 +222,7 @@ class TestRoutePrReview(unittest.TestCase):
         d_loop = route_mod.evaluate_routing(
             event_name="issue_comment",
             event_action="created",
-            payload=make_comment("<!-- aivn-ai-review:auto-hydrogen -->\nMention @neon for deep review"),
+            payload=make_comment("<!-- aivn-ai-review:auto-summary -->\n@CanhSatChinhTa"),
             repository=REPO,
         )
         self.assertFalse(d_loop.should_run)
@@ -235,10 +237,10 @@ class TestRoutePrReview(unittest.TestCase):
             },
             "comment": {
                 "id": 555,
-                "body": "@neon is this lock safe?",
+                "body": "@CanhSatChinhTa check this docstring",
                 "path": "src/cache.py",
                 "line": 42,
-                "diff_hunk": "@@ -40,3 +40,4 @@\n+with lock:\n+    update()",
+                "diff_hunk": "@@ -40,3 +40,4 @@\n+def get():\n+    '''Helps you easily get value.'''",
                 "author_association": "OWNER",
                 "user": {"login": "lead", "type": "User"},
             },
@@ -250,10 +252,11 @@ class TestRoutePrReview(unittest.TestCase):
             repository=REPO,
         )
         self.assertTrue(decision.should_run)
-        self.assertEqual(decision.model, "gemini-4-neon")
+        self.assertEqual(decision.model, "gemini-4-hydrogen")
+        self.assertEqual(decision.hydrogen_mode, "canh-sat-chinh-ta")
         self.assertEqual(decision.comment_kind, "review_comment")
         self.assertIn("src/cache.py:42", decision.comment_context)
-        self.assertIn("with lock:", decision.comment_context)
+        self.assertIn("Helps you easily", decision.comment_context)
 
 
 if __name__ == "__main__":

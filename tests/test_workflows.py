@@ -302,7 +302,9 @@ class TestWorkflowAndActionYaml(unittest.TestCase):
         wc_inputs = wf[True]["workflow_call"]["inputs"]
         self.assertEqual(wc_inputs["summary_model"]["default"], "gemini-3.5-flash-lite")
         self.assertEqual(wc_inputs["hydrogen_model"]["default"], "gemini-4-hydrogen")
-        self.assertEqual(wc_inputs["neon_model"]["default"], "gemini-4-neon")
+        self.assertNotIn("neon_model", wc_inputs)
+        self.assertIn("@CanhSatChinhTa", wc_inputs["canh_sat_triggers"]["default"])
+        self.assertEqual(wc_inputs["slop_rules_file"]["default"], ".github/ai-slop-rules.md")
         self.assertEqual(wc_inputs["include_globs"]["default"], "*")
         self.assertIs(wc_inputs["skip_drafts"]["default"], True)
         self.assertIs(wc_inputs["allow_fork_prs"]["default"], False)
@@ -345,7 +347,8 @@ class TestWorkflowAndActionYaml(unittest.TestCase):
         self.assertIn("pr-summary.yml@v1", caller_job["uses"])
         self.assertEqual(caller_job["with"]["summary_model"], "gemini-3.5-flash-lite")
         self.assertEqual(caller_job["with"]["hydrogen_model"], "gemini-4-hydrogen")
-        self.assertEqual(caller_job["with"]["neon_model"], "gemini-4-neon")
+        self.assertNotIn("neon_model", caller_job["with"])
+        self.assertIn("@CanhSatChinhTa", caller_job["with"]["canh_sat_triggers"])
         self.assertEqual(caller_job["secrets"], "inherit")
 
 

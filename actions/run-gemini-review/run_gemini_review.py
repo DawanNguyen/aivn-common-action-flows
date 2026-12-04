@@ -37,7 +37,6 @@ PR_SUMMARY_SCHEMA: dict[str, Any] = {
         "review_focus",
         "checks_and_gaps",
         "commit_changes",
-        "recommend_neon_review",
     ],
     "properties": {
         "pr_type": {
@@ -108,8 +107,6 @@ PR_SUMMARY_SCHEMA: dict[str, Any] = {
                 },
             },
         },
-        "recommend_neon_review": {"type": "boolean"},
-        "recommend_neon_reason": {"type": "string"},
     },
 }
 
@@ -204,7 +201,7 @@ def resolve_summary_model(
 ) -> tuple[str, str]:
     """Always use `summary_model` (gemini-3.5-flash-lite) for automatic PR summaries.
 
-    Hydrogen and Neon are never called automatically.
+    Hydrogen is never called automatically.
     """
     if trigger_mode == "pr-created":
         return summary_model, "flash-lite"
@@ -307,6 +304,18 @@ def load_summary_rules(summary_rules_file: str, *, max_chars: int = 8000) -> str
     return load_text_file(str(builtin), max_chars=max_chars)
 
 
+def load_slop_rules(slop_rules_file: str, *, max_chars: int = 16000) -> str:
+    """Load `.github/ai-slop-rules.md` override, repo `docs/ai-slop-rules.md`, or built-in default."""
+    override = load_text_file(slop_rules_file, max_chars=max_chars)
+    if override:
+        return override
+    repo_doc = load_text_file("docs/ai-slop-rules.md", max_chars=max_chars)
+    if repo_doc:
+        return repo_doc
+    builtin = pathlib.Path(__file__).resolve().with_name("ai-slop-rules.md")
+    return load_text_file(str(builtin), max_chars=max_chars)
+
+
 def load_context_files(context_files: list[str], *, max_total_chars: int = 16000) -> str:
     """Safely load explicit relative workspace files outside the PR diff."""
     if not context_files:
@@ -345,18 +354,19 @@ def build_prompts(
     used_incremental: bool,
     commits_for_run: list[dict[str, Any]],
     model_tier: str,
+    hydrogen_mode: str = "review",
     reviewer_login: str,
     reviewer_prompt: str,
     comment_context: str,
     summary_rules: str,
+    slop_rules: str = "",
     repo_rules: str,
     context_bundle: str,
     custom_instructions: str,
     review_language: str,
 ) -> tuple[str, str]:
-    """Return (system_instruction, user_prompt) tailored for summary vs Hydrogen/Neon mention."""
-    tier_lower = model_tier.strip().lower()
-    is_neon = tier_lower == "neon"
+    """Return (system_instruction, user_prompt) tailored for Flash-Lite summary or Hydrogen commands."""
+    h_mode = hydrogen_mode.strip().lower()
 
     if trigger_mode == "pr-created":
         if used_incremental:
@@ -375,16 +385,20 @@ def build_prompts(
                 "Describe exact code, schema, interface, and control-flow changes rather than conversational discussion. "
                 "Never output emojis or icons."
             )
-    elif is_neon:
+    elif h_mode == "canh-sat-chinh-ta":
         role_desc = (
-            "You are Gemini 4 Neon, the senior deep-review agent on this repository. "
-            "A human reviewer explicitly requested deep verification. "
-            "Focus on subtle bugs, edge cases, concurrency/state issues, security, and API regressions, "
-            "and provide concrete fix snippets where relevant."
+            "You are CanhSatChinhTa running on Gemini 4 Hydrogen. "
+            "Check the pull request title, description, and changed text in the diff (Markdown, LaTeX, docs, "
+            "comments, docstrings, and UI strings) for two things only: "
+            "(1) Grammar, spelling, diacritics, and punctuation errors in both English and Vietnamese; "
+            "(2) AI Slop terms and phrasing in both English (P1-P10) and Vietnamese (V1-V8) defined in the "
+            "AI Slop & Grammar Rules below. "
+            "Output a concise Markdown table (`File / Location`, `Category`, `Original`, `Suggested Fix`) plus "
+            "brief actionable notes, or state cleanly if no issues were found. Never output emojis or icons."
         )
     else:
         role_desc = (
-            "You are Gemini 4 Hydrogen, the fast PR review assistant on this repository. "
+            "You are Gemini 4 Hydrogen, the PR review assistant on this repository. "
             "Answer the reviewer's request directly based on the PR diff and context."
         )
 
@@ -394,10 +408,17 @@ def build_prompts(
         "Grounding Rules:",
         "1. State only file paths, symbols, line hints, counts, and behaviors visible in the provided diff or context.",
         "2. Do not invent unseen files, test runs, or line numbers. Note truncated or omitted files explicitly.",
-        f"3. Write all text fields in {review_language}.",
+        (
+            "3. For CanhSatChinhTa checks, quote exact original substrings from the PR and match the language "
+            "of each finding (or explain concisely in English/Vietnamese)."
+            if h_mode == "canh-sat-chinh-ta"
+            else f"3. Write all text fields in {review_language}."
+        ),
     ]
 
-    if summary_rules:
+    if h_mode == "canh-sat-chinh-ta" and slop_rules:
+        system_lines.extend(["", "Bilingual AI Slop & Grammar Rules (English & Vietnamese):", slop_rules])
+    elif summary_rules:
         system_lines.extend(["", "Summary Structure & Anti-Slop Writing Rules:", summary_rules])
 
     if repo_rules:
@@ -755,15 +776,6 @@ def render_pr_summary_markdown(
         ]
     )
 
-    if bool(data.get("recommend_neon_review", False)):
-        neon_reason = str(data.get("recommend_neon_reason", "")).strip() or "Complex logic or risk detected."
-        lines.extend(
-            [
-                "",
-                f"> **Deep Review Suggested (Neon)** {neon_reason} Comment `@neon` or `/deep-review` to run Gemini 4 Neon.",
-            ]
-        )
-
     merged_log = merge_changelog(
         existing_entries=existing_changelog or [],
         commits_for_run=commits_for_run or [],
@@ -794,6 +806,7 @@ def format_mention_comment(
     trigger_mode: str,
     model: str,
     model_tier: str,
+    hydrogen_mode: str = "review",
     thinking_level: str,
     head_sha: str,
     reviewer_login: str,
@@ -801,30 +814,29 @@ def format_mention_comment(
     skipped_count: int,
 ) -> str:
     tier_lower = model_tier.strip().lower()
-    is_neon = tier_lower == "neon"
-    marker = f"{MENTION_MARKER_PREFIX}{tier_lower} -->"
-    if is_neon:
-        badge = "🧠 Gemini 4 Neon (Deep Review)"
+    h_mode = hydrogen_mode.strip().lower()
+    marker = f"{MENTION_MARKER_PREFIX}{h_mode or tier_lower} -->"
+    if h_mode == "canh-sat-chinh-ta":
+        heading = "CanhSatChinhTa (Grammar & AI Slop Check)"
     elif tier_lower == "flash-lite":
-        badge = "⚡ Gemini 3.5 Flash-Lite (Quick Review)"
+        heading = "Pull Request Summary"
     else:
-        badge = "⚡ Gemini 4 Hydrogen (Fast Review)"
+        heading = "Pull Request Review"
     short_sha = head_sha[:8] if head_sha else "unknown"
 
     if trigger_mode == "manual":
-        trigger_line = f"**Trigger:** Manual run by @{reviewer_login or 'maintainer'} · **Commit:** `{short_sha}`"
+        trigger_line = f"**Trigger** Manual run by @{reviewer_login or 'maintainer'} | **Commit** `{short_sha}`"
     else:
-        trigger_line = f"**Trigger:** Requested by @{reviewer_login or 'reviewer'} · **Commit:** `{short_sha}`"
+        trigger_line = f"**Trigger** Requested by @{reviewer_login or 'reviewer'} | **Commit** `{short_sha}`"
 
-    scope_line = f"**Scope:** {included_count} file(s) reviewed"
+    scope_line = f"**Scope** {included_count} file(s) reviewed"
     if skipped_count:
         scope_line += f", {skipped_count} omitted"
 
-    thinking_note = f" (`thinking={thinking_level}`)" if model.strip().lower().startswith("gemini-4") else ""
     lines = [
         marker,
-        f"## {badge}",
-        f"{trigger_line} · **Model:** `{model}`{thinking_note} · {scope_line}",
+        f"## {heading}",
+        f"{trigger_line} | {scope_line}",
         "",
         review_markdown.strip(),
     ]
@@ -1051,6 +1063,7 @@ def run_gemini_review(
     after_sha: str = "",
     model: str,
     model_tier: str,
+    hydrogen_mode: str = "review",
     summary_model: str = "gemini-3.5-flash-lite",
     thinking_level: str,
     reviewer_login: str,
@@ -1065,6 +1078,7 @@ def run_gemini_review(
     exclude_globs: list[str],
     context_files: list[str] | None = None,
     summary_rules_file: str = ".github/ai-summary-rules.md",
+    slop_rules_file: str = ".github/ai-slop-rules.md",
     repo_rules_file: str,
     custom_instructions: str,
     review_language: str,
@@ -1189,6 +1203,7 @@ def run_gemini_review(
     )
 
     summary_rules = load_summary_rules(summary_rules_file)
+    slop_rules = load_slop_rules(slop_rules_file) if hydrogen_mode.strip().lower() == "canh-sat-chinh-ta" else ""
     repo_rules = load_text_file(repo_rules_file)
     context_bundle = load_context_files(context_files or [])
     system_instruction, user_prompt = build_prompts(
@@ -1202,10 +1217,12 @@ def run_gemini_review(
         used_incremental=used_incremental,
         commits_for_run=commits_for_run,
         model_tier=selected_tier,
+        hydrogen_mode=hydrogen_mode,
         reviewer_login=reviewer_login,
         reviewer_prompt=reviewer_prompt,
         comment_context=comment_context,
         summary_rules=summary_rules,
+        slop_rules=slop_rules,
         repo_rules=repo_rules,
         context_bundle=context_bundle,
         custom_instructions=custom_instructions,
@@ -1271,6 +1288,7 @@ def run_gemini_review(
             trigger_mode=trigger_mode,
             model=selected_model,
             model_tier=selected_tier,
+            hydrogen_mode=hydrogen_mode,
             thinking_level=thinking_level,
             head_sha=head_sha,
             reviewer_login=reviewer_login,
@@ -1336,6 +1354,7 @@ def main() -> int:
         after_sha=os.environ.get("INPUT_AFTER_SHA", "").strip(),
         model=os.environ.get("INPUT_MODEL", "").strip(),
         model_tier=os.environ.get("INPUT_MODEL_TIER", "flash-lite").strip(),
+        hydrogen_mode=os.environ.get("INPUT_HYDROGEN_MODE", "review").strip(),
         summary_model=os.environ.get("INPUT_SUMMARY_MODEL", "gemini-3.5-flash-lite").strip()
         or "gemini-3.5-flash-lite",
         thinking_level=os.environ.get("INPUT_THINKING_LEVEL", "HIGH").strip(),
@@ -1351,6 +1370,7 @@ def main() -> int:
         exclude_globs=parse_csv(os.environ.get("INPUT_EXCLUDE_GLOBS", DEFAULT_EXCLUDE_GLOBS)),
         context_files=parse_csv(os.environ.get("INPUT_CONTEXT_FILES", "")),
         summary_rules_file=os.environ.get("INPUT_SUMMARY_RULES_FILE", ".github/ai-summary-rules.md").strip(),
+        slop_rules_file=os.environ.get("INPUT_SLOP_RULES_FILE", ".github/ai-slop-rules.md").strip(),
         repo_rules_file=os.environ.get("INPUT_REPO_RULES_FILE", ".github/ai-review-rules.md").strip(),
         custom_instructions=os.environ.get("INPUT_CUSTOM_INSTRUCTIONS", "").strip(),
         review_language=os.environ.get("INPUT_REVIEW_LANGUAGE", "English").strip() or "English",

@@ -1,5 +1,5 @@
-name: Run Gemini Pull Request Review
-description: Fetch PR context via GitHub API, call Gemini 3.5 Flash-Lite for auto summaries or Gemini 4 Hydrogen/Neon when called, and post PR comments.
+name: Run Gemini Pull Request Summary and Hydrogen Commands
+description: Fetch PR context via GitHub API, call Gemini 3.5 Flash-Lite for PR summaries or Gemini 4 Hydrogen for user commands, and post PR comments.
 
 inputs:
   github-token:
@@ -31,12 +31,16 @@ inputs:
     required: false
     default: ""
   model:
-    description: Google AI API model ID (gemini-3.5-flash-lite, gemini-4-hydrogen, or gemini-4-neon)
+    description: Google AI API model ID (gemini-3.5-flash-lite or gemini-4-hydrogen)
     required: true
   model-tier:
-    description: Friendly tier name (flash-lite, hydrogen, or neon)
+    description: Friendly tier name (flash-lite or hydrogen)
     required: false
     default: "flash-lite"
+  hydrogen-mode:
+    description: Hydrogen command mode (review, canh-sat-chinh-ta, or empty)
+    required: false
+    default: "review"
   summary-model:
     description: Google AI API model ID enforced for automatic Case 1 PR summaries
     required: false
@@ -93,6 +97,10 @@ inputs:
     description: Optional relative path in base repo overriding the built-in ai-summary-rules.md
     required: false
     default: ".github/ai-summary-rules.md"
+  slop-rules-file:
+    description: Optional relative path in base repo overriding the built-in bilingual ai-slop-rules.md
+    required: false
+    default: ".github/ai-slop-rules.md"
   repo-rules-file:
     description: Optional relative path in base repo containing repository-specific AI review guidelines
     required: false
@@ -149,6 +157,7 @@ runs:
         INPUT_AFTER_SHA: ${{ inputs.after-sha }}
         INPUT_MODEL: ${{ inputs.model }}
         INPUT_MODEL_TIER: ${{ inputs.model-tier }}
+        INPUT_HYDROGEN_MODE: ${{ inputs.hydrogen-mode }}
         INPUT_SUMMARY_MODEL: ${{ inputs.summary-model }}
         INPUT_THINKING_LEVEL: ${{ inputs.thinking-level }}
         INPUT_REVIEWER_LOGIN: ${{ inputs.reviewer-login }}
@@ -163,6 +172,7 @@ runs:
         INPUT_EXCLUDE_GLOBS: ${{ inputs.exclude-globs }}
         INPUT_CONTEXT_FILES: ${{ inputs.context-files }}
         INPUT_SUMMARY_RULES_FILE: ${{ inputs.summary-rules-file }}
+        INPUT_SLOP_RULES_FILE: ${{ inputs.slop-rules-file }}
         INPUT_REPO_RULES_FILE: ${{ inputs.repo-rules-file }}
         INPUT_CUSTOM_INSTRUCTIONS: ${{ inputs.custom-instructions }}
         INPUT_REVIEW_LANGUAGE: ${{ inputs.review-language }}
