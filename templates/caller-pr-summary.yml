@@ -1,35 +1,19 @@
 # Copy this file to `.github/workflows/pr-summary.yml` in any repository.
 # Requires repository secret `GEMINI_API_KEY` (Google AI API).
-# Case 1 (PR created or updated with new commits): posts/updates PR Summary using `gemini-3.5-flash-lite`.
-# Case 2 (User calls Hydrogen): `@CanhSatChinhTa` (EN/VI grammar + AI slop check) or `@hydrogen` / `/review` (PR Q&A).
+# Posts and updates the pull request summary and commit Change Log using `gemini-3.5-flash-lite`.
 name: pr-summary
 
 on:
   pull_request:
     types: [opened, synchronize, ready_for_review, reopened]
-  issue_comment:
-    types: [created]
-  pull_request_review_comment:
-    types: [created]
-  pull_request_review:
-    types: [submitted]
   workflow_dispatch:
     inputs:
       pr_number:
-        description: "Pull request number to review"
+        description: "Pull request number to summarize"
         required: true
         type: string
-      model:
-        description: "Mode to run (flash-lite, hydrogen, or canh-sat-chinh-ta)"
-        required: false
-        default: "flash-lite"
-        type: choice
-        options:
-          - flash-lite
-          - hydrogen
-          - canh-sat-chinh-ta
       reviewer_prompt:
-        description: "Optional focus question or instructions"
+        description: "Optional focus instructions"
         required: false
         default: ""
         type: string
@@ -40,7 +24,7 @@ permissions:
   issues: write
 
 concurrency:
-  group: ai-review-${{ github.event.pull_request.number || github.event.issue.number || github.event.inputs.pr_number || github.run_id }}-${{ github.event_name }}
+  group: pr-summary-${{ github.event.pull_request.number || github.event.inputs.pr_number || github.run_id }}-${{ github.event_name }}
   cancel-in-progress: false
 
 jobs:
@@ -50,29 +34,15 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'pull_request' &&
        github.event.pull_request.head.repo.full_name == github.repository &&
-       github.event.pull_request.draft == false) ||
-      (github.event_name == 'issue_comment' &&
-       github.event.issue.pull_request &&
-       github.event.comment.user.type != 'Bot') ||
-      (github.event_name == 'pull_request_review_comment' &&
-       github.event.comment.user.type != 'Bot') ||
-      (github.event_name == 'pull_request_review' &&
-       github.event.review.user.type != 'Bot' &&
-       github.event.review.body != '')
+       github.event.pull_request.draft == false)
     uses: DawanNguyen/aivn-common-action-flows/.github/workflows/pr-summary.yml@v1
     with:
       summary_model: gemini-3.5-flash-lite
-      hydrogen_model: gemini-4-hydrogen
-      hydrogen_triggers: "@hydrogen,@gemini-hydrogen,/review,/ai-review"
-      canh_sat_triggers: "@CanhSatChinhTa,/canh-sat-chinh-ta"
-      allowed_associations: "OWNER,MEMBER,COLLABORATOR"
       skip_drafts: true
       skip_label: skip-ai-review
       allow_fork_prs: false
       include_globs: "*"
-      hydrogen_thinking_level: HIGH
       review_language: English
       manual_pr_number: ${{ github.event.inputs.pr_number || '' }}
-      manual_model: ${{ github.event.inputs.model || 'flash-lite' }}
       manual_prompt: ${{ github.event.inputs.reviewer_prompt || '' }}
     secrets: inherit

@@ -133,22 +133,17 @@ class TestRoutePrReview(unittest.TestCase):
                 },
             }
 
-        # General Hydrogen review call
-        d_h = route_mod.evaluate_routing(
-            event_name="issue_comment",
-            event_action="created",
-            payload=make_comment("@hydrogen please check error handling"),
-            repository=REPO,
-        )
-        self.assertTrue(d_h.should_run)
-        self.assertEqual(d_h.trigger_mode, "reviewer-mention")
-        self.assertEqual(d_h.model, "gemini-4-hydrogen")
-        self.assertEqual(d_h.model_tier, "hydrogen")
-        self.assertEqual(d_h.hydrogen_mode, "review")
-        self.assertEqual(d_h.reviewer_prompt, "please check error handling")
-        self.assertEqual(d_h.comment_kind, "issue_comment")
+        # Generic @hydrogen / @gemini-hydrogen / /review / /ai-review and @neon are removed -> ignored
+        for ignored_cmd in ("@hydrogen please check", "@gemini-hydrogen check", "/review", "/ai-review", "@neon run deep review"):
+            d_ignored = route_mod.evaluate_routing(
+                event_name="issue_comment",
+                event_action="created",
+                payload=make_comment(ignored_cmd),
+                repository=REPO,
+            )
+            self.assertFalse(d_ignored.should_run, f"Unexpected trigger for {ignored_cmd}")
 
-        # Specialized Hydrogen command: @CanhSatChinhTa
+        # Specialized Hydrogen command: @CanhSatChinhTa and /canh-sat-chinh-ta
         d_cs = route_mod.evaluate_routing(
             event_name="issue_comment",
             event_action="created",
@@ -156,30 +151,49 @@ class TestRoutePrReview(unittest.TestCase):
             repository=REPO,
         )
         self.assertTrue(d_cs.should_run)
+        self.assertEqual(d_cs.trigger_mode, "reviewer-mention")
         self.assertEqual(d_cs.model, "gemini-4-hydrogen")
         self.assertEqual(d_cs.model_tier, "hydrogen")
         self.assertEqual(d_cs.hydrogen_mode, "canh-sat-chinh-ta")
         self.assertEqual(d_cs.reviewer_prompt, "check docs/README.md")
+        self.assertEqual(d_cs.comment_kind, "issue_comment")
 
-        # Dual command (@CanhSatChinhTa + @hydrogen) -> specific @CanhSatChinhTa mode wins
-        d_both = route_mod.evaluate_routing(
+        d_slash = route_mod.evaluate_routing(
             event_name="issue_comment",
             event_action="created",
-            payload=make_comment("@hydrogen @CanhSatChinhTa check Vietnamese spelling"),
+            payload=make_comment("/canh-sat-chinh-ta check Vietnamese spelling"),
             repository=REPO,
         )
-        self.assertTrue(d_both.should_run)
-        self.assertEqual(d_both.model, "gemini-4-hydrogen")
-        self.assertEqual(d_both.hydrogen_mode, "canh-sat-chinh-ta")
+        self.assertTrue(d_slash.should_run)
+        self.assertEqual(d_slash.model, "gemini-4-hydrogen")
+        self.assertEqual(d_slash.hydrogen_mode, "canh-sat-chinh-ta")
 
-        # Removed @neon trigger -> ignored
-        d_neon = route_mod.evaluate_routing(
+        # Separate flow isolation via allowed_modes
+        d_summary_only_comment = route_mod.evaluate_routing(
             event_name="issue_comment",
             event_action="created",
-            payload=make_comment("@neon run deep review"),
+            payload=make_comment("@CanhSatChinhTa check docs"),
             repository=REPO,
+            allowed_modes=["summary"],
         )
-        self.assertFalse(d_neon.should_run)
+        self.assertFalse(d_summary_only_comment.should_run)
+
+        d_cs_only_pr = route_mod.evaluate_routing(
+            event_name="pull_request",
+            event_action="opened",
+            payload={
+                "pull_request": {
+                    "number": 42,
+                    "state": "open",
+                    "draft": False,
+                    "user": {"login": "alice", "type": "User"},
+                    "head": {"sha": "2222", "repo": {"full_name": REPO}},
+                }
+            },
+            repository=REPO,
+            allowed_modes=["canh-sat-chinh-ta"],
+        )
+        self.assertFalse(d_cs_only_pr.should_run)
 
         # Plain discussion -> ignored
         d_plain = route_mod.evaluate_routing(
@@ -213,10 +227,34 @@ class TestRoutePrReview(unittest.TestCase):
         d_issue = route_mod.evaluate_routing(
             event_name="issue_comment",
             event_action="created",
-            payload=make_comment("@hydrogen hello", is_pr=False),
+            payload=make_comment("@CanhSatChinhTa hello", is_pr=False),
             repository=REPO,
         )
         self.assertFalse(d_issue.should_run)
+
+        # Manual dispatch accepts flash-lite and canh-sat-chinh-ta, rejects removed hydrogen/review
+        d_manual_bad = route_mod.evaluate_routing(
+            event_name="workflow_dispatch",
+            event_action="",
+            payload={},
+            repository=REPO,
+            manual_pr_number="42",
+            manual_model="hydrogen",
+        )
+        self.assertFalse(d_manual_bad.should_run)
+
+        d_manual_cs = route_mod.evaluate_routing(
+            event_name="workflow_dispatch",
+            event_action="",
+            payload={},
+            repository=REPO,
+            allowed_modes=["canh-sat-chinh-ta"],
+            manual_pr_number="42",
+            manual_model="canh-sat-chinh-ta",
+        )
+        self.assertTrue(d_manual_cs.should_run)
+        self.assertEqual(d_manual_cs.model, "gemini-4-hydrogen")
+        self.assertEqual(d_manual_cs.hydrogen_mode, "canh-sat-chinh-ta")
 
         # Self-marker loop guard -> skipped
         d_loop = route_mod.evaluate_routing(

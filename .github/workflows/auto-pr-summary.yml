@@ -3,29 +3,14 @@ name: Auto PR Summary
 on:
   pull_request:
     types: [opened, synchronize, ready_for_review, reopened]
-  issue_comment:
-    types: [created]
-  pull_request_review_comment:
-    types: [created]
-  pull_request_review:
-    types: [submitted]
   workflow_dispatch:
     inputs:
       pr_number:
-        description: "Pull request number to review"
+        description: "Pull request number to summarize"
         required: true
         type: string
-      model:
-        description: "Mode to run (flash-lite, hydrogen, or canh-sat-chinh-ta)"
-        required: false
-        default: "flash-lite"
-        type: choice
-        options:
-          - flash-lite
-          - hydrogen
-          - canh-sat-chinh-ta
       reviewer_prompt:
-        description: "Optional focus question or instructions"
+        description: "Optional focus instructions"
         required: false
         default: ""
         type: string
@@ -36,7 +21,7 @@ permissions:
   issues: write
 
 concurrency:
-  group: auto-ai-review-${{ github.event.pull_request.number || github.event.issue.number || github.event.inputs.pr_number || github.run_id }}-${{ github.event_name }}
+  group: auto-pr-summary-${{ github.event.pull_request.number || github.event.inputs.pr_number || github.run_id }}-${{ github.event_name }}
   cancel-in-progress: false
 
 jobs:
@@ -46,15 +31,7 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'pull_request' &&
        github.event.pull_request.head.repo.full_name == github.repository &&
-       github.event.pull_request.draft == false) ||
-      (github.event_name == 'issue_comment' &&
-       github.event.issue.pull_request &&
-       github.event.comment.user.type != 'Bot') ||
-      (github.event_name == 'pull_request_review_comment' &&
-       github.event.comment.user.type != 'Bot') ||
-      (github.event_name == 'pull_request_review' &&
-       github.event.review.user.type != 'Bot' &&
-       github.event.review.body != '')
+       github.event.pull_request.draft == false)
     runs-on: ubuntu-latest
     outputs:
       should_run: ${{ steps.route.outputs.should-run }}
@@ -78,7 +55,7 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Route PR event to Flash-Lite or Hydrogen
+      - name: Route PR event to Flash-Lite summary
         id: route
         uses: ./actions/route-pr-review
         with:
@@ -87,9 +64,9 @@ jobs:
           event-payload-json: ${{ toJson(github.event) }}
           repository: ${{ github.repository }}
           summary-model: gemini-3.5-flash-lite
-          hydrogen-model: gemini-4-hydrogen
+          allowed-modes: summary
           manual-pr-number: ${{ github.event.inputs.pr_number || '' }}
-          manual-model: ${{ github.event.inputs.model || 'flash-lite' }}
+          manual-model: flash-lite
           manual-prompt: ${{ github.event.inputs.reviewer_prompt || '' }}
 
   ai-review:
@@ -103,7 +80,7 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Run Gemini PR Summary or Hydrogen Command
+      - name: Run Gemini Flash-Lite PR Summary
         uses: ./actions/run-gemini-review
         with:
           github-token: ${{ github.token }}
@@ -115,7 +92,7 @@ jobs:
           before-sha: ${{ needs.route-review.outputs.before_sha }}
           after-sha: ${{ needs.route-review.outputs.after_sha }}
           model: ${{ needs.route-review.outputs.model }}
-          model-tier: ${{ needs.route-review.outputs.model_tier }}
+          model-tier: ${{ needs.route-review.outputs.model-tier }}
           hydrogen-mode: ${{ needs.route-review.outputs.hydrogen_mode }}
           summary-model: gemini-3.5-flash-lite
           thinking-level: ${{ needs.route-review.outputs.thinking_level }}

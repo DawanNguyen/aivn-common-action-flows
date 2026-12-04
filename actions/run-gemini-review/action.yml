@@ -1,5 +1,5 @@
-name: Run Gemini Pull Request Summary and Hydrogen Commands
-description: Fetch PR context via GitHub API, call Gemini 3.5 Flash-Lite for PR summaries or Gemini 4 Hydrogen for user commands, and post PR comments.
+name: Run Gemini PR Summary or CanhSatChinhTa
+description: Fetch PR context via GitHub API, call Gemini 3.5 Flash-Lite for PR summaries or Gemini 4 Hydrogen for CanhSatChinhTa, and post PR comments.
 
 inputs:
   github-token:
@@ -38,9 +38,9 @@ inputs:
     required: false
     default: "flash-lite"
   hydrogen-mode:
-    description: Hydrogen command mode (review, canh-sat-chinh-ta, or empty)
+    description: Hydrogen command mode (canh-sat-chinh-ta or empty)
     required: false
-    default: "review"
+    default: "canh-sat-chinh-ta"
   summary-model:
     description: Google AI API model ID enforced for automatic Case 1 PR summaries
     required: false

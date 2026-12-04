@@ -1,0 +1,178 @@
+name: Reusable CanhSatChinhTa Check
+
+on:
+  workflow_call:
+    inputs:
+      hydrogen_model:
+        description: "Google AI API model ID for CanhSatChinhTa"
+        required: false
+        default: "gemini-4-hydrogen"
+        type: string
+      canh_sat_triggers:
+        description: "Comma-separated mention tokens or commands that invoke CanhSatChinhTa"
+        required: false
+        default: "@CanhSatChinhTa,/canh-sat-chinh-ta"
+        type: string
+      allowed_associations:
+        description: "Comma-separated GitHub author_association values permitted to invoke CanhSatChinhTa"
+        required: false
+        default: "OWNER,MEMBER,COLLABORATOR"
+        type: string
+      allow_fork_prs:
+        description: "Allow CanhSatChinhTa on fork PRs (keep false to protect GEMINI_API_KEY)"
+        required: false
+        default: false
+        type: boolean
+      hydrogen_thinking_level:
+        description: "Thinking level for Gemini 4 Hydrogen (LOW, MEDIUM, HIGH, XHIGH)"
+        required: false
+        default: "HIGH"
+        type: string
+      max_diff_chars:
+        description: "Maximum total diff characters passed to Gemini 4 Hydrogen"
+        required: false
+        default: 120000
+        type: number
+      max_files:
+        description: "Maximum number of changed files included in the check"
+        required: false
+        default: 60
+        type: number
+      include_globs:
+        description: "Comma-separated glob patterns choosing which PR files to inspect (* = all)"
+        required: false
+        default: "*"
+        type: string
+      exclude_globs:
+        description: "Comma-separated glob patterns for files excluded from inspection"
+        required: false
+        default: "*.lock,package-lock.json,pnpm-lock.yaml,yarn.lock,poetry.lock,uv.lock,*.min.js,*.min.css,*.pdf,*.epub,*.png,*.jpg,*.jpeg,*.gif,*.webp,*.ico,*.woff*,*.ttf"
+        type: string
+      context_files:
+        description: "Optional comma-separated relative repo files outside the PR diff included as read-only context"
+        required: false
+        default: ""
+        type: string
+      slop_rules_file:
+        description: "Optional relative repo file overriding the built-in bilingual ai-slop-rules.md"
+        required: false
+        default: ".github/ai-slop-rules.md"
+        type: string
+      repo_rules_file:
+        description: "Optional relative file path in the repo containing custom guidelines"
+        required: false
+        default: ".github/ai-review-rules.md"
+        type: string
+      custom_instructions:
+        description: "Optional extra instructions appended to the CanhSatChinhTa prompt"
+        required: false
+        default: ""
+        type: string
+      manual_pr_number:
+        description: "PR number when invoked manually via workflow_dispatch"
+        required: false
+        default: ""
+        type: string
+      manual_prompt:
+        description: "Optional focus prompt when invoked manually via workflow_dispatch"
+        required: false
+        default: ""
+        type: string
+      dry_run:
+        description: "Evaluate rules and prepare prompt without calling Gemini API or commenting"
+        required: false
+        default: false
+        type: boolean
+    secrets:
+      GEMINI_API_KEY:
+        description: "Google AI API key used to call Gemini 4 Hydrogen"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  route-review:
+    name: route-review
+    runs-on: ubuntu-latest
+    outputs:
+      should_run: ${{ steps.route.outputs.should-run }}
+      trigger_mode: ${{ steps.route.outputs.trigger-mode }}
+      model: ${{ steps.route.outputs.model }}
+      model_tier: ${{ steps.route.outputs.model-tier }}
+      hydrogen_mode: ${{ steps.route.outputs.hydrogen-mode }}
+      thinking_level: ${{ steps.route.outputs.thinking-level }}
+      pr_number: ${{ steps.route.outputs.pr-number }}
+      event_action: ${{ steps.route.outputs.event-action }}
+      before_sha: ${{ steps.route.outputs.before-sha }}
+      after_sha: ${{ steps.route.outputs.after-sha }}
+      reviewer_login: ${{ steps.route.outputs.reviewer-login }}
+      reviewer_prompt: ${{ steps.route.outputs.reviewer-prompt }}
+      comment_id: ${{ steps.route.outputs.comment-id }}
+      comment_kind: ${{ steps.route.outputs.comment-kind }}
+      comment_context: ${{ steps.route.outputs.comment-context }}
+    steps:
+      - name: Route CanhSatChinhTa comment event to Hydrogen
+        id: route
+        uses: DawanNguyen/aivn-common-action-flows/actions/route-pr-review@v1
+        with:
+          event-name: ${{ github.event_name }}
+          event-action: ${{ github.event.action }}
+          event-payload-json: ${{ toJson(github.event) }}
+          repository: ${{ github.repository }}
+          hydrogen-model: ${{ inputs.hydrogen_model }}
+          allowed-modes: canh-sat-chinh-ta
+          canh-sat-triggers: ${{ inputs.canh_sat_triggers }}
+          allowed-associations: ${{ inputs.allowed_associations }}
+          allow-fork-prs: ${{ inputs.allow_fork_prs }}
+          hydrogen-thinking-level: ${{ inputs.hydrogen_thinking_level }}
+          manual-pr-number: ${{ inputs.manual_pr_number }}
+          manual-model: canh-sat-chinh-ta
+          manual-prompt: ${{ inputs.manual_prompt }}
+
+  ai-review:
+    name: ai-review
+    needs: [route-review]
+    if: needs.route-review.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    steps:
+      - name: Checkout base repository for bilingual slop rules
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+
+      - name: Run Gemini 4 Hydrogen CanhSatChinhTa check
+        uses: DawanNguyen/aivn-common-action-flows/actions/run-gemini-review@v1
+        with:
+          github-token: ${{ github.token }}
+          gemini-api-key: ${{ secrets.GEMINI_API_KEY }}
+          repository: ${{ github.repository }}
+          pr-number: ${{ needs.route-review.outputs.pr_number }}
+          trigger-mode: ${{ needs.route-review.outputs.trigger_mode }}
+          event-action: ${{ needs.route-review.outputs.event_action }}
+          before-sha: ${{ needs.route-review.outputs.before_sha }}
+          after-sha: ${{ needs.route-review.outputs.after_sha }}
+          model: ${{ needs.route-review.outputs.model }}
+          model-tier: ${{ needs.route-review.outputs.model-tier }}
+          hydrogen-mode: ${{ needs.route-review.outputs.hydrogen_mode }}
+          thinking-level: ${{ needs.route-review.outputs.thinking_level }}
+          reviewer-login: ${{ needs.route-review.outputs.reviewer_login }}
+          reviewer-prompt: ${{ needs.route-review.outputs.reviewer_prompt }}
+          comment-id: ${{ needs.route-review.outputs.comment_id }}
+          comment-kind: ${{ needs.route-review.outputs.comment_kind }}
+          comment-context: ${{ needs.route-review.outputs.comment_context }}
+          allow-fork-prs: ${{ inputs.allow_fork_prs }}
+          max-diff-chars: ${{ inputs.max_diff_chars }}
+          max-files: ${{ inputs.max_files }}
+          include-globs: ${{ inputs.include_globs }}
+          exclude-globs: ${{ inputs.exclude_globs }}
+          context-files: ${{ inputs.context_files }}
+          slop-rules-file: ${{ inputs.slop_rules_file }}
+          repo-rules-file: ${{ inputs.repo_rules_file }}
+          custom-instructions: ${{ inputs.custom_instructions }}
+          api-url: ${{ github.api_url }}
+          dry-run: ${{ inputs.dry_run }}

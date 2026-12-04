@@ -1,5 +1,5 @@
-name: Route Pull Request AI Summary and Review
-description: Evaluate trigger rules, authorization, and mention commands to route PR summaries to Gemini 3.5 Flash-Lite and reviewer commands to Gemini 4 Hydrogen.
+name: Route PR Summary and CanhSatChinhTa
+description: Evaluate trigger rules, authorization, and CanhSatChinhTa mentions to route PR summaries to Gemini 3.5 Flash-Lite and CanhSatChinhTa checks to Gemini 4 Hydrogen.
 
 inputs:
   event-name:
@@ -24,10 +24,10 @@ inputs:
     description: Google AI API model ID for Gemini 4 Hydrogen (reviewer-called commands only)
     required: false
     default: "gemini-4-hydrogen"
-  hydrogen-triggers:
-    description: Comma-separated mention tokens or commands for general Gemini 4 Hydrogen PR review
+  allowed-modes:
+    description: Comma-separated allowed routing modes (summary, canh-sat-chinh-ta)
     required: false
-    default: "@hydrogen,@gemini-hydrogen,/review,/ai-review"
+    default: "summary,canh-sat-chinh-ta"
   canh-sat-triggers:
     description: Comma-separated mention tokens or commands for Gemini 4 Hydrogen EN/VI grammar and AI-slop check
     required: false
@@ -57,7 +57,7 @@ inputs:
     required: false
     default: ""
   manual-model:
-    description: Mode when invoked via workflow_dispatch (flash-lite, hydrogen, or canh-sat-chinh-ta)
+    description: Mode when invoked via workflow_dispatch (flash-lite or canh-sat-chinh-ta)
     required: false
     default: "flash-lite"
   manual-prompt:
@@ -79,7 +79,7 @@ outputs:
     description: Friendly tier name (flash-lite or hydrogen)
     value: ${{ steps.route.outputs.model_tier }}
   hydrogen-mode:
-    description: Hydrogen command mode (review, canh-sat-chinh-ta, or empty)
+    description: Hydrogen command mode (canh-sat-chinh-ta or empty)
     value: ${{ steps.route.outputs.hydrogen_mode }}
   thinking-level:
     description: Configured thinking level (LOW, MEDIUM, HIGH, XHIGH, or empty for flash-lite)
@@ -128,7 +128,7 @@ runs:
         INPUT_REPOSITORY: ${{ inputs.repository }}
         INPUT_SUMMARY_MODEL: ${{ inputs.summary-model }}
         INPUT_HYDROGEN_MODEL: ${{ inputs.hydrogen-model }}
-        INPUT_HYDROGEN_TRIGGERS: ${{ inputs.hydrogen-triggers }}
+        INPUT_ALLOWED_MODES: ${{ inputs.allowed-modes }}
         INPUT_CANH_SAT_TRIGGERS: ${{ inputs.canh-sat-triggers }}
         INPUT_ALLOWED_ASSOCIATIONS: ${{ inputs.allowed-associations }}
         INPUT_SKIP_DRAFTS: ${{ inputs.skip-drafts }}

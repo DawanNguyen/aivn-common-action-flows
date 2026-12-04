@@ -1,23 +1,22 @@
 #!/usr/bin/env python3
-"""Evaluate PR summary and Hydrogen command routing rules (Flash-Lite + Hydrogen only).
+"""Evaluate PR summary and CanhSatChinhTa routing rules (Flash-Lite + Hydrogen only).
 
 Routing & Model Policy:
-  Case 1 (PR Created or New Commit Pushed -> Summary):
+  Flow 1 (PR Summary — Created or New Commit Pushed):
     - Events: `pull_request` with action in {opened, synchronize, ready_for_review, reopened}
     - Model: ALWAYS Gemini 3.5 Flash-Lite (`gemini-3.5-flash-lite`).
       NEVER auto-calls Gemini 4 Hydrogen.
     - Guards: open PR, non-draft (unless skip_drafts=false), same-repo (unless allow_fork_prs=true),
       non-bot author, and no opt-out label (`skip-ai-review`).
 
-  Case 2 (User / Reviewer Calls Hydrogen):
+  Flow 2 (CanhSatChinhTa — User / Reviewer Calls `@CanhSatChinhTa`):
     - Events: `issue_comment` (created on PR), `pull_request_review_comment` (created),
       `pull_request_review` (submitted)
     - Authorization: commenter `author_association` must be in `allowed_associations`
       (default: OWNER, MEMBER, COLLABORATOR) and commenter must not be a bot.
-    - Model: ALWAYS Gemini 4 Hydrogen (`gemini-4-hydrogen`), dispatched by command mode:
-      * `canh-sat-chinh-ta`: `@CanhSatChinhTa` / `/canh-sat-chinh-ta` — checks English & Vietnamese
+    - Model: ALWAYS Gemini 4 Hydrogen (`gemini-4-hydrogen`), mode `canh-sat-chinh-ta`:
+      * `@CanhSatChinhTa` / `/canh-sat-chinh-ta` — checks English & Vietnamese
         grammar/spelling and AI slop terms against `ai-slop-rules.md`.
-      * `review`: `@hydrogen` / `@gemini-hydrogen` / `/review` / `/ai-review` — general PR Q&A and review.
       * No trigger present -> skipped cleanly (no API call).
 """
 
@@ -81,42 +80,28 @@ def _compile_token_pattern(token: str) -> re.Pattern[str]:
     return re.compile(rf"(?<![\w/@-]){escaped}(?![\w-])", re.IGNORECASE)
 
 
-def extract_hydrogen_command(
+def extract_canh_sat_mention(
     body: str,
     *,
-    hydrogen_triggers: list[str],
     canh_sat_triggers: list[str],
-) -> tuple[str | None, str]:
-    """Return (hydrogen_mode, extracted_prompt) where mode is 'canh-sat-chinh-ta', 'review', or None.
-
-    Specific Hydrogen commands (such as `@CanhSatChinhTa`) take precedence over generic `@hydrogen`.
-    """
+) -> tuple[bool, str]:
+    """Return (matched, extracted_prompt) when a CanhSatChinhTa trigger appears outside code blocks."""
     if not body or not body.strip():
-        return None, ""
+        return False, ""
 
     searchable = strip_code_blocks(body)
-
     canh_sat_patterns = [
         _compile_token_pattern(tok) for tok in sorted(canh_sat_triggers, key=len, reverse=True)
     ]
-    canh_sat_matched = any(p.search(searchable) for p in canh_sat_patterns)
-
-    hydrogen_patterns = [
-        _compile_token_pattern(tok) for tok in sorted(hydrogen_triggers, key=len, reverse=True)
-    ]
-    hydrogen_matched = any(p.search(searchable) for p in hydrogen_patterns)
-
-    if not canh_sat_matched and not hydrogen_matched:
-        return None, ""
-
-    mode = "canh-sat-chinh-ta" if canh_sat_matched else "review"
+    if not any(p.search(searchable) for p in canh_sat_patterns):
+        return False, ""
 
     cleaned = body
-    for pattern in canh_sat_patterns + hydrogen_patterns:
+    for pattern in canh_sat_patterns:
         cleaned = pattern.sub(" ", cleaned)
     cleaned = re.sub(r"[ \t]+", " ", cleaned)
     cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
-    return mode, cleaned
+    return True, cleaned
 
 
 def _is_bot_user(user: dict[str, Any] | None) -> bool:
@@ -156,7 +141,7 @@ def evaluate_routing(
     repository: str,
     summary_model: str = "gemini-3.5-flash-lite",
     hydrogen_model: str = "gemini-4-hydrogen",
-    hydrogen_triggers: list[str] | None = None,
+    allowed_modes: list[str] | None = None,
     canh_sat_triggers: list[str] | None = None,
     allowed_associations: list[str] | None = None,
     skip_drafts: bool = True,
@@ -168,7 +153,7 @@ def evaluate_routing(
     manual_prompt: str = "",
 ) -> RoutingDecision:
     """Evaluate routing rules and return a RoutingDecision."""
-    h_triggers = hydrogen_triggers or ["@hydrogen", "@gemini-hydrogen", "/review", "/ai-review"]
+    allowed_mode_set = {m.strip().lower() for m in (allowed_modes or ["summary", "canh-sat-chinh-ta"]) if m.strip()}
     cs_triggers = canh_sat_triggers or ["@CanhSatChinhTa", "/canh-sat-chinh-ta"]
     allowed_assoc = {a.upper() for a in (allowed_associations or ["OWNER", "MEMBER", "COLLABORATOR"])}
 
@@ -183,21 +168,24 @@ def evaluate_routing(
         if not pr_num.isdigit():
             return _skipped(f"Skipped: invalid or empty workflow_dispatch pr_number `{manual_pr_number}`.")
         requested = manual_model.strip().lower()
-        if requested in ("hydrogen", "review"):
-            tier = "hydrogen"
-            h_mode = "review"
-            model_id = hydrogen_model
-            thinking = normalize_thinking_level(hydrogen_thinking_level, "HIGH")
-        elif requested in ("canh-sat-chinh-ta", "canhsatchinhta"):
+        if requested in ("canh-sat-chinh-ta", "canhsatchinhta"):
+            if "canh-sat-chinh-ta" not in allowed_mode_set:
+                return _skipped(f"Skipped: mode `canh-sat-chinh-ta` is disabled in this workflow (`{sorted(allowed_mode_set)}`).")
             tier = "hydrogen"
             h_mode = "canh-sat-chinh-ta"
             model_id = hydrogen_model
             thinking = normalize_thinking_level(hydrogen_thinking_level, "HIGH")
-        else:
+        elif requested in ("", "flash-lite", "summary"):
+            if "summary" not in allowed_mode_set:
+                return _skipped(f"Skipped: mode `summary` is disabled in this workflow (`{sorted(allowed_mode_set)}`).")
             tier = "flash-lite"
             h_mode = ""
             model_id = summary_model
             thinking = ""
+        else:
+            return _skipped(
+                f"Skipped: unsupported manual_model `{manual_model}` (supported: flash-lite, canh-sat-chinh-ta)."
+            )
         actor = str(payload.get("sender", {}).get("login", "") or os.environ.get("GITHUB_ACTOR", ""))
         return RoutingDecision(
             should_run=True,
@@ -220,6 +208,8 @@ def evaluate_routing(
 
     # Case 1: Pull Request Created or Updated -> ALWAYS Gemini 3.5 Flash-Lite
     if ev == "pull_request":
+        if "summary" not in allowed_mode_set:
+            return _skipped("Skipped: PR summary mode is disabled in this workflow.")
         pr = payload.get("pull_request")
         if not isinstance(pr, dict):
             return _skipped("Skipped: missing `pull_request` object in event payload.")
@@ -287,8 +277,10 @@ def evaluate_routing(
             ),
         )
 
-    # Case 2: User Calls Hydrogen (@CanhSatChinhTa, @hydrogen, /review, etc.)
+    # Case 2: User Calls CanhSatChinhTa (@CanhSatChinhTa / /canh-sat-chinh-ta)
     if ev in ("issue_comment", "pull_request_review_comment", "pull_request_review"):
+        if "canh-sat-chinh-ta" not in allowed_mode_set:
+            return _skipped("Skipped: CanhSatChinhTa mode is disabled in this workflow.")
         if ev == "pull_request_review":
             expected_action = "submitted"
             target_obj = payload.get("review")
@@ -358,17 +350,17 @@ def evaluate_routing(
                 comment_kind=comment_kind,
             )
 
-        h_mode, reviewer_prompt = extract_hydrogen_command(
+        matched, reviewer_prompt = extract_canh_sat_mention(
             body,
-            hydrogen_triggers=h_triggers,
             canh_sat_triggers=cs_triggers,
         )
-        if h_mode is None:
+        if not matched:
             return _skipped(
-                f"Skipped: comment on PR #{pr_num} does not mention a Hydrogen command.",
+                f"Skipped: comment on PR #{pr_num} does not mention @CanhSatChinhTa.",
                 pr_number=pr_num,
                 comment_kind=comment_kind,
             )
+        h_mode = "canh-sat-chinh-ta"
 
         assoc = str(target_obj.get("author_association", "NONE")).strip().upper()
         if assoc not in allowed_assoc:
@@ -506,7 +498,7 @@ def main() -> int:
         summary_model=os.environ.get("INPUT_SUMMARY_MODEL", "gemini-3.5-flash-lite").strip()
         or "gemini-3.5-flash-lite",
         hydrogen_model=os.environ.get("INPUT_HYDROGEN_MODEL", "gemini-4-hydrogen").strip() or "gemini-4-hydrogen",
-        hydrogen_triggers=parse_csv(os.environ.get("INPUT_HYDROGEN_TRIGGERS", "")),
+        allowed_modes=parse_csv(os.environ.get("INPUT_ALLOWED_MODES", "")),
         canh_sat_triggers=parse_csv(os.environ.get("INPUT_CANH_SAT_TRIGGERS", "")),
         allowed_associations=parse_csv(os.environ.get("INPUT_ALLOWED_ASSOCIATIONS", "")),
         skip_drafts=parse_bool(os.environ.get("INPUT_SKIP_DRAFTS", "true")),

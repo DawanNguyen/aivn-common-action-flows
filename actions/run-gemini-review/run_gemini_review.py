@@ -354,7 +354,7 @@ def build_prompts(
     used_incremental: bool,
     commits_for_run: list[dict[str, Any]],
     model_tier: str,
-    hydrogen_mode: str = "review",
+    hydrogen_mode: str = "canh-sat-chinh-ta",
     reviewer_login: str,
     reviewer_prompt: str,
     comment_context: str,
@@ -365,10 +365,12 @@ def build_prompts(
     custom_instructions: str,
     review_language: str,
 ) -> tuple[str, str]:
-    """Return (system_instruction, user_prompt) tailored for Flash-Lite summary or Hydrogen commands."""
-    h_mode = hydrogen_mode.strip().lower()
+    """Return (system_instruction, user_prompt) tailored for Flash-Lite PR summary or CanhSatChinhTa."""
+    is_summary_run = trigger_mode == "pr-created" or (
+        trigger_mode == "manual" and model_tier.strip().lower() == "flash-lite"
+    )
 
-    if trigger_mode == "pr-created":
+    if is_summary_run:
         if used_incremental:
             role_desc = (
                 "You generate a structured JSON summary for the whole pull request, plus per-commit entries "
@@ -385,7 +387,7 @@ def build_prompts(
                 "Describe exact code, schema, interface, and control-flow changes rather than conversational discussion. "
                 "Never output emojis or icons."
             )
-    elif h_mode == "canh-sat-chinh-ta":
+    else:
         role_desc = (
             "You are CanhSatChinhTa running on Gemini 4 Hydrogen. "
             "Check the pull request title, description, and changed text in the diff (Markdown, LaTeX, docs, "
@@ -396,11 +398,6 @@ def build_prompts(
             "Output a concise Markdown table (`File / Location`, `Category`, `Original`, `Suggested Fix`) plus "
             "brief actionable notes, or state cleanly if no issues were found. Never output emojis or icons."
         )
-    else:
-        role_desc = (
-            "You are Gemini 4 Hydrogen, the PR review assistant on this repository. "
-            "Answer the reviewer's request directly based on the PR diff and context."
-        )
 
     system_lines = [
         role_desc,
@@ -409,16 +406,16 @@ def build_prompts(
         "1. State only file paths, symbols, line hints, counts, and behaviors visible in the provided diff or context.",
         "2. Do not invent unseen files, test runs, or line numbers. Note truncated or omitted files explicitly.",
         (
-            "3. For CanhSatChinhTa checks, quote exact original substrings from the PR and match the language "
+            f"3. Write all text fields in {review_language}."
+            if is_summary_run
+            else "3. For CanhSatChinhTa checks, quote exact original substrings from the PR and match the language "
             "of each finding (or explain concisely in English/Vietnamese)."
-            if h_mode == "canh-sat-chinh-ta"
-            else f"3. Write all text fields in {review_language}."
         ),
     ]
 
-    if h_mode == "canh-sat-chinh-ta" and slop_rules:
+    if not is_summary_run and slop_rules:
         system_lines.extend(["", "Bilingual AI Slop & Grammar Rules (English & Vietnamese):", slop_rules])
-    elif summary_rules:
+    elif is_summary_run and summary_rules:
         system_lines.extend(["", "Summary Structure & Anti-Slop Writing Rules:", summary_rules])
 
     if repo_rules:
@@ -449,7 +446,7 @@ def build_prompts(
         user_lines.append(f"- **Requested by:** @{reviewer_login}")
     if pr_body:
         user_lines.extend(["", "### PR Description", pr_body])
-    if commits_for_run and trigger_mode == "pr-created":
+    if commits_for_run and is_summary_run:
         user_lines.extend(["", "### Commits to Summarize in `commit_changes`"])
         for c in commits_for_run:
             c_sha = str(c.get("sha", ""))[:7]
@@ -457,7 +454,7 @@ def build_prompts(
             c_files = c.get("files") or []
             files_suffix = f" (files: {', '.join(c_files[:10])})" if c_files else ""
             user_lines.append(f"- `{c_sha}` {c_title}{files_suffix}")
-    if incremental_diff_bundle and trigger_mode == "pr-created":
+    if incremental_diff_bundle and is_summary_run:
         user_lines.extend(["", "### New Commits Diff (For Change Log Only)", incremental_diff_bundle])
     if comment_context:
         user_lines.extend(["", "### Inline Comment Context", comment_context])
@@ -806,7 +803,7 @@ def format_mention_comment(
     trigger_mode: str,
     model: str,
     model_tier: str,
-    hydrogen_mode: str = "review",
+    hydrogen_mode: str = "canh-sat-chinh-ta",
     thinking_level: str,
     head_sha: str,
     reviewer_login: str,
@@ -814,14 +811,11 @@ def format_mention_comment(
     skipped_count: int,
 ) -> str:
     tier_lower = model_tier.strip().lower()
-    h_mode = hydrogen_mode.strip().lower()
-    marker = f"{MENTION_MARKER_PREFIX}{h_mode or tier_lower} -->"
-    if h_mode == "canh-sat-chinh-ta":
-        heading = "CanhSatChinhTa (Grammar & AI Slop Check)"
-    elif tier_lower == "flash-lite":
+    marker = f"{MENTION_MARKER_PREFIX}canh-sat-chinh-ta -->"
+    if tier_lower == "flash-lite":
         heading = "Pull Request Summary"
     else:
-        heading = "Pull Request Review"
+        heading = "CanhSatChinhTa (Grammar & AI Slop Check)"
     short_sha = head_sha[:8] if head_sha else "unknown"
 
     if trigger_mode == "manual":
@@ -1063,7 +1057,7 @@ def run_gemini_review(
     after_sha: str = "",
     model: str,
     model_tier: str,
-    hydrogen_mode: str = "review",
+    hydrogen_mode: str = "canh-sat-chinh-ta",
     summary_model: str = "gemini-3.5-flash-lite",
     thinking_level: str,
     reviewer_login: str,
@@ -1149,10 +1143,13 @@ def run_gemini_review(
     )
     changed_lines = total_additions + total_deletions
 
+    is_summary_run = trigger_mode == "pr-created" or (
+        trigger_mode == "manual" and model_tier.strip().lower() == "flash-lite"
+    )
     used_incremental = False
     incremental_diff_bundle = ""
     commits_for_run: list[dict[str, Any]] = []
-    if trigger_mode == "pr-created" and event_action.strip().lower() == "synchronize":
+    if is_summary_run and event_action.strip().lower() == "synchronize":
         inc_files, inc_commits, compare_ok = fetch_compare_diff(
             api_url=api_url,
             repository=repository,
@@ -1181,7 +1178,7 @@ def run_gemini_review(
                 http_call=sender,
                 secrets_to_redact=secrets_list,
             )
-    elif trigger_mode == "pr-created":
+    elif is_summary_run:
         commits_for_run = fetch_pr_commits(
             api_url=api_url,
             repository=repository,
@@ -1198,12 +1195,12 @@ def run_gemini_review(
     selected_model, selected_tier = resolve_summary_model(
         requested_model=model,
         requested_tier=model_tier,
-        trigger_mode=trigger_mode,
+        trigger_mode="pr-created" if is_summary_run else trigger_mode,
         summary_model=summary_model,
     )
 
     summary_rules = load_summary_rules(summary_rules_file)
-    slop_rules = load_slop_rules(slop_rules_file) if hydrogen_mode.strip().lower() == "canh-sat-chinh-ta" else ""
+    slop_rules = "" if is_summary_run else load_slop_rules(slop_rules_file)
     repo_rules = load_text_file(repo_rules_file)
     context_bundle = load_context_files(context_files or [])
     system_instruction, user_prompt = build_prompts(
@@ -1246,7 +1243,7 @@ def run_gemini_review(
 
     existing_comment_id: int | None = None
     existing_changelog: list[dict[str, str]] = []
-    if trigger_mode == "pr-created":
+    if is_summary_run:
         existing_comment_id, existing_body = find_existing_summary_comment(
             api_url=api_url,
             repository=repository,
@@ -1257,7 +1254,7 @@ def run_gemini_review(
         if existing_body:
             existing_changelog = extract_existing_changelog(existing_body)
 
-    response_schema = PR_SUMMARY_SCHEMA if trigger_mode == "pr-created" else None
+    response_schema = PR_SUMMARY_SCHEMA if is_summary_run else None
     raw_output = call_gemini_api(
         api_base_url=gemini_api_base_url,
         model=selected_model,
@@ -1271,7 +1268,7 @@ def run_gemini_review(
     )
 
     head_sha = str((pr_data.get("head") or {}).get("sha", "")).strip()
-    if trigger_mode == "pr-created":
+    if is_summary_run:
         formatted_comment = render_pr_summary_markdown(
             raw_output=raw_output,
             included_count=len(included_files),
@@ -1288,7 +1285,7 @@ def run_gemini_review(
             trigger_mode=trigger_mode,
             model=selected_model,
             model_tier=selected_tier,
-            hydrogen_mode=hydrogen_mode,
+            hydrogen_mode=hydrogen_mode or "canh-sat-chinh-ta",
             thinking_level=thinking_level,
             head_sha=head_sha,
             reviewer_login=reviewer_login,
@@ -1302,7 +1299,7 @@ def run_gemini_review(
         pr_number=pr_number,
         github_token=github_token,
         comment_body=formatted_comment,
-        trigger_mode=trigger_mode,
+        trigger_mode="pr-created" if is_summary_run else trigger_mode,
         existing_comment_id=existing_comment_id,
         http_call=sender,
         secrets_to_redact=secrets_list,
@@ -1354,7 +1351,7 @@ def main() -> int:
         after_sha=os.environ.get("INPUT_AFTER_SHA", "").strip(),
         model=os.environ.get("INPUT_MODEL", "").strip(),
         model_tier=os.environ.get("INPUT_MODEL_TIER", "flash-lite").strip(),
-        hydrogen_mode=os.environ.get("INPUT_HYDROGEN_MODE", "review").strip(),
+        hydrogen_mode=os.environ.get("INPUT_HYDROGEN_MODE", "canh-sat-chinh-ta").strip(),
         summary_model=os.environ.get("INPUT_SUMMARY_MODEL", "gemini-3.5-flash-lite").strip()
         or "gemini-3.5-flash-lite",
         thinking_level=os.environ.get("INPUT_THINKING_LEVEL", "HIGH").strip(),
