@@ -1,4 +1,4 @@
-name: Auto AI Review Pull Request
+name: Auto PR Summary
 
 on:
   pull_request:

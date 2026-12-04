@@ -1,8 +1,8 @@
-# Copy this file to `.github/workflows/review-pull-request.yml` in any repository.
+# Copy this file to `.github/workflows/pr-summary.yml` in any repository.
 # Requires repository secret `GEMINI_API_KEY` (Google AI API).
 # Case 1 (PR created or updated with new commits): posts/updates PR Summary using `gemini-3.5-flash-lite`.
 # Case 2 (Reviewer mention only): calls `gemini-4-hydrogen` (`@hydrogen`, `/review`) or `gemini-4-neon` (`@neon`, `/deep-review`).
-name: review-pull-request
+name: pr-summary
 
 on:
   pull_request:
@@ -44,8 +44,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  review-pull-request:
-    name: review-pull-request
+  pr-summary:
+    name: pr-summary
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'pull_request' &&
@@ -59,7 +59,7 @@ jobs:
       (github.event_name == 'pull_request_review' &&
        github.event.review.user.type != 'Bot' &&
        github.event.review.body != '')
-    uses: DawanNguyen/aivn-common-action-flows/.github/workflows/review-pull-request.yml@v1
+    uses: DawanNguyen/aivn-common-action-flows/.github/workflows/pr-summary.yml@v1
     with:
       summary_model: gemini-3.5-flash-lite
       hydrogen_model: gemini-4-hydrogen

@@ -1,6 +1,6 @@
-# Reuse Guide: `review-pull-request`
+# Reuse Guide: `pr-summary`
 
-Reusable GitHub Actions workflow (`DawanNguyen/aivn-common-action-flows/.github/workflows/review-pull-request.yml@v1`) for automated Pull Request summaries and on-demand reviewer assistance powered by Google AI API: Gemini 3.5 Flash-Lite (`gemini-3.5-flash-lite`), Gemini 4 Hydrogen (`gemini-4-hydrogen`), and Gemini 4 Neon (`gemini-4-neon`).
+Reusable GitHub Actions workflow (`DawanNguyen/aivn-common-action-flows/.github/workflows/pr-summary.yml@v1`) for automated Pull Request summaries and on-demand reviewer assistance powered by Google AI API: Gemini 3.5 Flash-Lite (`gemini-3.5-flash-lite`), Gemini 4 Hydrogen (`gemini-4-hydrogen`), and Gemini 4 Neon (`gemini-4-neon`).
 
 ## Workflow Graph
 
@@ -60,7 +60,7 @@ flowchart TD
 ## Step-by-Step Setup in Your Repository
 
 1. Add repository secret **`GEMINI_API_KEY`** in **Settings → Secrets and variables → Actions**.
-2. Copy [templates/caller-review-pull-request.yml](../templates/caller-review-pull-request.yml) into `.github/workflows/review-pull-request.yml`.
+2. Copy [templates/caller-pr-summary.yml](../templates/caller-pr-summary.yml) into `.github/workflows/pr-summary.yml`.
 3. *(Optional)* Copy [templates/ai-summary-rules.md](../templates/ai-summary-rules.md) to `.github/ai-summary-rules.md` to customize summary fields or writing style, and optionally add `.github/ai-review-rules.md` for repo-specific technical checks.
 
 ---

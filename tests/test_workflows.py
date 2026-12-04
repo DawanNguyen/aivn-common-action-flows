@@ -296,8 +296,8 @@ class TestWorkflowAndActionYaml(unittest.TestCase):
         self.assertEqual(caller_job["with"]["manifest_filename"], "epub-manifest.json")
         self.assertEqual(caller_job["secrets"], "inherit")
 
-    def test_reusable_review_pull_request_dag_and_template(self):
-        wf = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "review-pull-request.yml").read_text(encoding="utf-8"))
+    def test_reusable_pr_summary_dag_and_template(self):
+        wf = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "pr-summary.yml").read_text(encoding="utf-8"))
         self.assertIn("workflow_call", wf[True])
         wc_inputs = wf[True]["workflow_call"]["inputs"]
         self.assertEqual(wc_inputs["summary_model"]["default"], "gemini-3.5-flash-lite")
@@ -325,12 +325,12 @@ class TestWorkflowAndActionYaml(unittest.TestCase):
         self.assertTrue(any("actions/run-gemini-review@" in u for u in review_uses))
 
         dogfood = yaml.safe_load(
-            (REPO_ROOT / ".github" / "workflows" / "auto-review-pull-request.yml").read_text(encoding="utf-8")
+            (REPO_ROOT / ".github" / "workflows" / "auto-pr-summary.yml").read_text(encoding="utf-8")
         )
         self.assertEqual(dogfood[True]["pull_request"]["types"], ["opened", "synchronize", "ready_for_review", "reopened"])
         self.assertEqual(list(dogfood["jobs"].keys()), ["route-review", "ai-review"])
 
-        caller = yaml.safe_load((REPO_ROOT / "templates" / "caller-review-pull-request.yml").read_text(encoding="utf-8"))
+        caller = yaml.safe_load((REPO_ROOT / "templates" / "caller-pr-summary.yml").read_text(encoding="utf-8"))
         self.assertEqual(caller[True]["pull_request"]["types"], ["opened", "synchronize", "ready_for_review", "reopened"])
         self.assertEqual(caller[True]["issue_comment"]["types"], ["created"])
         self.assertEqual(caller[True]["pull_request_review_comment"]["types"], ["created"])
@@ -339,8 +339,8 @@ class TestWorkflowAndActionYaml(unittest.TestCase):
             caller["permissions"],
             {"contents": "read", "pull-requests": "write", "issues": "write"},
         )
-        caller_job = caller["jobs"]["review-pull-request"]
-        self.assertIn("review-pull-request.yml@v1", caller_job["uses"])
+        caller_job = caller["jobs"]["pr-summary"]
+        self.assertIn("pr-summary.yml@v1", caller_job["uses"])
         self.assertEqual(caller_job["with"]["summary_model"], "gemini-3.5-flash-lite")
         self.assertEqual(caller_job["with"]["hydrogen_model"], "gemini-4-hydrogen")
         self.assertEqual(caller_job["with"]["neon_model"], "gemini-4-neon")
