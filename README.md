@@ -23,7 +23,7 @@ Consumer repositories reference these flows via `uses: DawanNguyen/aivn-common-a
 | **Publish EPUB** | `.github/workflows/publish-epub.yml` | **`main`/`master`-only** deployment: validates LaTeX folders, converts them to theme-neutral EPUB3 (with MathML & BibTeX), and publishes EPUBs + `build/epub-manifest.json` to `page` while preserving site files and PDFs. | [docs/publish-epub.md](docs/publish-epub.md) | [templates/caller-publish-epub.yml](templates/caller-publish-epub.yml) |
 | **Sync Overleaf** | `.github/workflows/sync-overleaf.yml` | **`main`/`master`-only** deployment: runs `validate-latex` first, then bundles and syncs the selected project (plus `shared/latex/`) to Overleaf using secrets. | [docs/sync-overleaf.md](docs/sync-overleaf.md) | [templates/caller-sync-overleaf.yml](templates/caller-sync-overleaf.yml) |
 | **Cleanup Merged Branch** | `.github/workflows/cleanup-merged-branch.yml` | Automatically deletes a PR's dev branch after merge into `main`, with guards for fork PRs, unmerged PRs, and protected branches. | [docs/cleanup-merged-branch.md](docs/cleanup-merged-branch.md) | [templates/caller-cleanup-merged-branch.yml](templates/caller-cleanup-merged-branch.yml) |
-| **Review Pull Request** | `.github/workflows/review-pull-request.yml` | AI-assisted PR summary & review via Google AI API: **Gemini 3.5 Flash-Lite** (`< 150` lines) or **Gemini 4 Hydrogen** (`>= 150` lines) on PR creation, Hydrogen on `@hydrogen`/`/review`, and **Gemini 4 Neon** only when explicitly required (`@neon`/`/deep-review`). | [docs/review-pull-request.md](docs/review-pull-request.md) | [templates/caller-review-pull-request.yml](templates/caller-review-pull-request.yml) |
+| **Review Pull Request** | `.github/workflows/review-pull-request.yml` | AI-assisted PR summary & review via Google AI API: **Gemini 3.5 Flash-Lite** on PR creation and every commit (`synchronize`), and **Gemini 4 Hydrogen** (`@hydrogen`/`/review`) or **Gemini 4 Neon** (`@neon`/`/deep-review`) only when explicitly called by a reviewer. | [docs/review-pull-request.md](docs/review-pull-request.md) | [templates/caller-review-pull-request.yml](templates/caller-review-pull-request.yml) |
 
 ## Composite Actions
 
@@ -54,6 +54,7 @@ Consumer repositories reference these flows via `uses: DawanNguyen/aivn-common-a
 │   └── workflows/
 │       ├── ci.yml                        # Self-test workflow (unit tests + sample validation)
 │       ├── auto-cleanup-merged-branch.yml # Auto-deletes merged dev branches in this repo
+│       ├── auto-review-pull-request.yml  # Dogfood PR summary & mention review in this repo
 │       ├── test-samples.yml              # Manual sample validation workflow
 │       ├── test-sync-overleaf.yml        # Manual CI -> Overleaf sync test workflow
 │       ├── validate-latex.yml            # Reusable LaTeX & reference validation flow

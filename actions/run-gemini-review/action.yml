@@ -1,5 +1,5 @@
 name: Run Gemini Pull Request Review
-description: Select small vs large PR model from filtered diff lines, fetch PR context via GitHub API, call Google AI API, and post structured PR summaries or mention reviews.
+description: Fetch PR context via GitHub API, call Gemini 3.5 Flash-Lite for auto summaries or Gemini 4 Hydrogen/Neon when called, and post PR comments.
 
 inputs:
   github-token:
@@ -19,24 +19,16 @@ inputs:
     description: Trigger mode (pr-created, reviewer-mention, or manual)
     required: true
   model:
-    description: Google AI API model ID (auto for pr-created, or explicit gemini-3.5-flash-lite / gemini-4-hydrogen / gemini-4-neon)
+    description: Google AI API model ID (gemini-3.5-flash-lite, gemini-4-hydrogen, or gemini-4-neon)
     required: true
   model-tier:
-    description: Friendly tier name (auto, flash-lite, hydrogen, or neon)
+    description: Friendly tier name (flash-lite, hydrogen, or neon)
     required: false
-    default: "auto"
-  small-pr-model:
-    description: Google AI API model ID used when filtered PR diff is under small-pr-line-threshold
+    default: "flash-lite"
+  summary-model:
+    description: Google AI API model ID enforced for automatic Case 1 PR summaries
     required: false
     default: "gemini-3.5-flash-lite"
-  large-pr-model:
-    description: Google AI API model ID used when filtered PR diff reaches small-pr-line-threshold
-    required: false
-    default: "gemini-4-hydrogen"
-  small-pr-line-threshold:
-    description: Line count threshold (additions + deletions across filtered PR files) switching from flash-lite to Hydrogen
-    required: false
-    default: "150"
   thinking-level:
     description: Gemini 4 thinking level (LOW, MEDIUM, HIGH, XHIGH)
     required: false
@@ -142,9 +134,7 @@ runs:
         INPUT_TRIGGER_MODE: ${{ inputs.trigger-mode }}
         INPUT_MODEL: ${{ inputs.model }}
         INPUT_MODEL_TIER: ${{ inputs.model-tier }}
-        INPUT_SMALL_PR_MODEL: ${{ inputs.small-pr-model }}
-        INPUT_LARGE_PR_MODEL: ${{ inputs.large-pr-model }}
-        INPUT_SMALL_PR_LINE_THRESHOLD: ${{ inputs.small-pr-line-threshold }}
+        INPUT_SUMMARY_MODEL: ${{ inputs.summary-model }}
         INPUT_THINKING_LEVEL: ${{ inputs.thinking-level }}
         INPUT_REVIEWER_LOGIN: ${{ inputs.reviewer-login }}
         INPUT_REVIEWER_PROMPT: ${{ inputs.reviewer-prompt }}

@@ -21,19 +21,19 @@ REPO = "DawanNguyen/aivn-common-action-flows"
 
 
 class TestRoutePrReview(unittest.TestCase):
-    def test_case1_pr_created_always_routes_to_hydrogen(self):
+    def test_case1_pr_created_or_synchronized_always_routes_to_flash_lite(self):
         payload = {
             "pull_request": {
                 "number": 42,
                 "state": "open",
                 "draft": False,
-                "title": "Even if title says @neon, PR creation stays Hydrogen",
+                "title": "Even if title says @neon or @hydrogen, PR events stay Flash-Lite",
                 "user": {"login": "alice", "type": "User"},
                 "head": {"repo": {"full_name": REPO}},
                 "labels": [],
             }
         }
-        for action in ("opened", "ready_for_review", "reopened"):
+        for action in ("opened", "synchronize", "ready_for_review", "reopened"):
             decision = route_mod.evaluate_routing(
                 event_name="pull_request",
                 event_action=action,
@@ -42,19 +42,19 @@ class TestRoutePrReview(unittest.TestCase):
             )
             self.assertTrue(decision.should_run)
             self.assertEqual(decision.trigger_mode, "pr-created")
-            self.assertEqual(decision.model, "auto")
-            self.assertEqual(decision.model_tier, "auto")
-            self.assertEqual(decision.thinking_level, "MEDIUM")
+            self.assertEqual(decision.model, "gemini-3.5-flash-lite")
+            self.assertEqual(decision.model_tier, "flash-lite")
+            self.assertEqual(decision.thinking_level, "")
             self.assertEqual(decision.pr_number, "42")
 
-        # synchronize / labeled should NOT trigger Case 1
-        decision_sync = route_mod.evaluate_routing(
+        # labeled / edited should NOT trigger Case 1
+        decision_labeled = route_mod.evaluate_routing(
             event_name="pull_request",
-            event_action="synchronize",
+            event_action="labeled",
             payload=payload,
             repository=REPO,
         )
-        self.assertFalse(decision_sync.should_run)
+        self.assertFalse(decision_labeled.should_run)
 
     def test_case1_skips_draft_fork_bot_and_opt_out_label(self):
         base_pr = {

@@ -126,9 +126,9 @@ class TestRunGeminiReview(unittest.TestCase):
             repository="org/repo",
             pr_number="15",
             trigger_mode="pr-created",
-            model="auto",
-            model_tier="auto",
-            thinking_level="MEDIUM",
+            model="gemini-3.5-flash-lite",
+            model_tier="flash-lite",
+            thinking_level="",
             reviewer_login="alice",
             reviewer_prompt="",
             comment_id="",
@@ -168,11 +168,8 @@ class TestRunGeminiReview(unittest.TestCase):
         for icon in ("📋", "🟢", "🟡", "🔴", "🔵", "✅", "⚠️", "➖", "🧠", "⚡"):
             self.assertNotIn(icon, posted_body)
 
-    def test_large_pr_150_or_more_lines_selects_hydrogen(self):
-        called_urls = []
-
+    def test_large_pr_over_150_lines_still_uses_flash_lite_on_auto_summary(self):
         def fake_http(method: str, url: str, headers: dict[str, str], body: bytes | None):
-            called_urls.append(url)
             if method == "GET" and url.endswith("/pulls/16"):
                 return 200, json.dumps(
                     {
@@ -191,15 +188,15 @@ class TestRunGeminiReview(unittest.TestCase):
                         {
                             "filename": "src/core.py",
                             "status": "modified",
-                            "additions": 120,
-                            "deletions": 45,
+                            "additions": 320,
+                            "deletions": 80,
                             "patch": "@@ -1,5 +1,5 @@\n+x = 1",
                         }
                     ]
                 )
-            if method == "POST" and "models/gemini-4-hydrogen:generateContent" in url:
+            if method == "POST" and "models/gemini-3.5-flash-lite:generateContent" in url:
                 req_json = json.loads(body.decode("utf-8"))
-                self.assertEqual(req_json["generationConfig"]["thinkingConfig"]["thinkingLevel"], "MEDIUM")
+                self.assertNotIn("thinkingConfig", req_json["generationConfig"])
                 summary_with_neon_hint = {
                     **SAMPLE_SUMMARY_JSON,
                     "recommend_neon_review": True,
@@ -220,9 +217,9 @@ class TestRunGeminiReview(unittest.TestCase):
             repository="org/repo",
             pr_number="16",
             trigger_mode="pr-created",
-            model="auto",
-            model_tier="auto",
-            thinking_level="MEDIUM",
+            model="gemini-3.5-flash-lite",
+            model_tier="flash-lite",
+            thinking_level="",
             reviewer_login="bob",
             reviewer_prompt="",
             comment_id="",
@@ -242,8 +239,8 @@ class TestRunGeminiReview(unittest.TestCase):
         )
         self.assertEqual(rc, 0)
         self.assertTrue(reviewed)
-        self.assertEqual(model_used, "gemini-4-hydrogen")
-        self.assertEqual(changed_lines, 165)
+        self.assertEqual(model_used, "gemini-3.5-flash-lite")
+        self.assertEqual(changed_lines, 400)
         self.assertIn("#issuecomment-999", url)
 
     def test_run_gemini_review_neon_mention_blocks_fork_pr(self):

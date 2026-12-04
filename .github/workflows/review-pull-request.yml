@@ -3,23 +3,18 @@ name: Reusable AI Pull Request Review
 on:
   workflow_call:
     inputs:
-      small_pr_model:
-        description: "Google AI API model ID for Case 1 PR summaries under small_pr_line_threshold lines"
+      summary_model:
+        description: "Google AI API model ID for automatic PR summaries on PR creation and new commits"
         required: false
         default: "gemini-3.5-flash-lite"
         type: string
-      small_pr_line_threshold:
-        description: "Filtered changed-line threshold (additions + deletions) switching Case 1 summary from flash-lite to Hydrogen"
-        required: false
-        default: 150
-        type: number
       hydrogen_model:
-        description: "Google AI API model ID for Gemini 4 Hydrogen (PR summaries >= threshold and Hydrogen mentions)"
+        description: "Google AI API model ID for Gemini 4 Hydrogen (triggered ONLY when called by a reviewer)"
         required: false
         default: "gemini-4-hydrogen"
         type: string
       neon_model:
-        description: "Google AI API model ID for Gemini 4 Neon (triggered ONLY when explicitly required by a reviewer)"
+        description: "Google AI API model ID for Gemini 4 Neon (triggered ONLY when required by a reviewer)"
         required: false
         default: "gemini-4-neon"
         type: string
@@ -39,12 +34,12 @@ on:
         default: "OWNER,MEMBER,COLLABORATOR"
         type: string
       skip_drafts:
-        description: "Skip automatic PR-creation summaries while a PR is a draft"
+        description: "Skip automatic PR summaries while a PR is a draft"
         required: false
         default: true
         type: boolean
       skip_label:
-        description: "PR label that opts out of automatic PR-creation summaries"
+        description: "PR label that opts out of automatic PR summaries"
         required: false
         default: "skip-ai-review"
         type: string
@@ -53,11 +48,6 @@ on:
         required: false
         default: false
         type: boolean
-      auto_thinking_level:
-        description: "Thinking level for Gemini 4 Hydrogen when summarizing large PRs (LOW, MEDIUM, HIGH, XHIGH)"
-        required: false
-        default: "MEDIUM"
-        type: string
       hydrogen_thinking_level:
         description: "Thinking level for reviewer-called Hydrogen reviews (LOW, MEDIUM, HIGH, XHIGH)"
         required: false
@@ -79,12 +69,12 @@ on:
         default: 60
         type: number
       include_globs:
-        description: "Comma-separated glob patterns choosing which PR files to review and count (* = all)"
+        description: "Comma-separated glob patterns choosing which PR files to review (* = all)"
         required: false
         default: "*"
         type: string
       exclude_globs:
-        description: "Comma-separated glob patterns for files excluded from AI diff review and line counting"
+        description: "Comma-separated glob patterns for files excluded from AI diff review"
         required: false
         default: "*.lock,package-lock.json,pnpm-lock.yaml,yarn.lock,poetry.lock,uv.lock,*.min.js,*.min.css,*.pdf,*.epub,*.png,*.jpg,*.jpeg,*.gif,*.webp,*.ico,*.woff*,*.ttf"
         type: string
@@ -121,7 +111,7 @@ on:
       manual_model:
         description: "Model tier when invoked manually via workflow_dispatch (flash-lite, hydrogen, or neon)"
         required: false
-        default: "hydrogen"
+        default: "flash-lite"
         type: string
       manual_prompt:
         description: "Optional focus prompt when invoked manually via workflow_dispatch"
@@ -151,7 +141,7 @@ jobs:
       model: ${{ steps.route.outputs.model }}
       model_tier: ${{ steps.route.outputs.model-tier }}
       thinking_level: ${{ steps.route.outputs.thinking-level }}
-      pr_number: ${{ steps.route.outputs.pr-number }}
+      pr_number: ${{ steps.route.outputs.pr_number }}
       reviewer_login: ${{ steps.route.outputs.reviewer-login }}
       reviewer_prompt: ${{ steps.route.outputs.reviewer-prompt }}
       comment_id: ${{ steps.route.outputs.comment-id }}
@@ -166,7 +156,7 @@ jobs:
           event-action: ${{ github.event.action }}
           event-payload-json: ${{ toJson(github.event) }}
           repository: ${{ github.repository }}
-          small-pr-model: ${{ inputs.small_pr_model }}
+          summary-model: ${{ inputs.summary_model }}
           hydrogen-model: ${{ inputs.hydrogen_model }}
           neon-model: ${{ inputs.neon_model }}
           hydrogen-triggers: ${{ inputs.hydrogen_triggers }}
@@ -175,7 +165,6 @@ jobs:
           skip-drafts: ${{ inputs.skip_drafts }}
           skip-label: ${{ inputs.skip_label }}
           allow-fork-prs: ${{ inputs.allow_fork_prs }}
-          auto-thinking-level: ${{ inputs.auto_thinking_level }}
           hydrogen-thinking-level: ${{ inputs.hydrogen_thinking_level }}
           neon-thinking-level: ${{ inputs.neon_thinking_level }}
           manual-pr-number: ${{ inputs.manual_pr_number }}
@@ -207,15 +196,13 @@ jobs:
           trigger-mode: ${{ needs.route-review.outputs.trigger_mode }}
           model: ${{ needs.route-review.outputs.model }}
           model-tier: ${{ needs.route-review.outputs.model_tier }}
-          small-pr-model: ${{ inputs.small_pr_model }}
-          large-pr-model: ${{ inputs.hydrogen_model }}
-          small-pr-line-threshold: ${{ inputs.small_pr_line_threshold }}
+          summary-model: ${{ inputs.summary_model }}
           thinking-level: ${{ needs.route-review.outputs.thinking_level }}
           reviewer-login: ${{ needs.route-review.outputs.reviewer_login }}
-          reviewer-prompt: ${{ needs.route-review.outputs.reviewer_prompt }}
+          reviewer_prompt: ${{ needs.route-review.outputs.reviewer_prompt }}
           comment-id: ${{ needs.route-review.outputs.comment_id }}
-          comment-kind: ${{ needs.route-review.outputs.comment_kind }}
-          comment-context: ${{ needs.route-review.outputs.comment_context }}
+          comment-kind: ${{ needs.route-review.outputs.comment-kind }}
+          comment-context: ${{ needs.route-review.outputs.comment-context }}
           allow-fork-prs: ${{ inputs.allow_fork_prs }}
           max-diff-chars: ${{ inputs.max_diff_chars }}
           max-files: ${{ inputs.max_files }}

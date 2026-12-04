@@ -169,24 +169,19 @@ def is_excluded_file(filename: str, exclude_globs: list[str]) -> bool:
     return _matches_any_glob(filename, exclude_globs)
 
 
-def resolve_auto_model(
+def resolve_summary_model(
     *,
     requested_model: str,
     requested_tier: str,
     trigger_mode: str,
-    changed_lines: int,
-    small_pr_model: str = "gemini-3.5-flash-lite",
-    large_pr_model: str = "gemini-4-hydrogen",
-    small_pr_line_threshold: int = 150,
+    summary_model: str = "gemini-3.5-flash-lite",
 ) -> tuple[str, str]:
-    """Select flash-lite (< threshold) or Hydrogen (>= threshold) for auto PR summaries.
+    """Always use `summary_model` (gemini-3.5-flash-lite) for automatic PR summaries.
 
-    Neon is never selected automatically on `pr-created`.
+    Hydrogen and Neon are never called automatically.
     """
-    if trigger_mode == "pr-created" or requested_model in ("", "auto"):
-        if changed_lines < small_pr_line_threshold:
-            return small_pr_model, "flash-lite"
-        return large_pr_model, "hydrogen"
+    if trigger_mode == "pr-created":
+        return summary_model, "flash-lite"
     return requested_model, requested_tier
 
 
@@ -763,9 +758,7 @@ def run_gemini_review(
     trigger_mode: str,
     model: str,
     model_tier: str,
-    small_pr_model: str = "gemini-3.5-flash-lite",
-    large_pr_model: str = "gemini-4-hydrogen",
-    small_pr_line_threshold: int = 150,
+    summary_model: str = "gemini-3.5-flash-lite",
     thinking_level: str,
     reviewer_login: str,
     reviewer_prompt: str,
@@ -846,14 +839,11 @@ def run_gemini_review(
     )
     changed_lines = total_additions + total_deletions
 
-    selected_model, selected_tier = resolve_auto_model(
+    selected_model, selected_tier = resolve_summary_model(
         requested_model=model,
         requested_tier=model_tier,
         trigger_mode=trigger_mode,
-        changed_lines=changed_lines,
-        small_pr_model=small_pr_model,
-        large_pr_model=large_pr_model,
-        small_pr_line_threshold=small_pr_line_threshold,
+        summary_model=summary_model,
     )
 
     summary_rules = load_summary_rules(summary_rules_file)
@@ -977,11 +967,9 @@ def main() -> int:
         pr_number=os.environ.get("INPUT_PR_NUMBER", "").strip(),
         trigger_mode=os.environ.get("INPUT_TRIGGER_MODE", "").strip(),
         model=os.environ.get("INPUT_MODEL", "").strip(),
-        model_tier=os.environ.get("INPUT_MODEL_TIER", "auto").strip(),
-        small_pr_model=os.environ.get("INPUT_SMALL_PR_MODEL", "gemini-3.5-flash-lite").strip()
+        model_tier=os.environ.get("INPUT_MODEL_TIER", "flash-lite").strip(),
+        summary_model=os.environ.get("INPUT_SUMMARY_MODEL", "gemini-3.5-flash-lite").strip()
         or "gemini-3.5-flash-lite",
-        large_pr_model=os.environ.get("INPUT_LARGE_PR_MODEL", "gemini-4-hydrogen").strip() or "gemini-4-hydrogen",
-        small_pr_line_threshold=parse_int(os.environ.get("INPUT_SMALL_PR_LINE_THRESHOLD", "150"), 150, minimum=1),
         thinking_level=os.environ.get("INPUT_THINKING_LEVEL", "HIGH").strip(),
         reviewer_login=os.environ.get("INPUT_REVIEWER_LOGIN", "").strip(),
         reviewer_prompt=os.environ.get("INPUT_REVIEWER_PROMPT", "").strip(),

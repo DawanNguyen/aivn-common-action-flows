@@ -1,0 +1,120 @@
+name: Auto AI Review Pull Request
+
+on:
+  pull_request:
+    types: [opened, synchronize, ready_for_review, reopened]
+  issue_comment:
+    types: [created]
+  pull_request_review_comment:
+    types: [created]
+  pull_request_review:
+    types: [submitted]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Pull request number to review"
+        required: true
+        type: string
+      model:
+        description: "Model tier to run (flash-lite, hydrogen, or neon)"
+        required: false
+        default: "flash-lite"
+        type: choice
+        options:
+          - flash-lite
+          - hydrogen
+          - neon
+      reviewer_prompt:
+        description: "Optional focus question or instructions"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: auto-ai-review-${{ github.event.pull_request.number || github.event.issue.number || github.event.inputs.pr_number || github.run_id }}-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  route-review:
+    name: route-review
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.draft == false) ||
+      (github.event_name == 'issue_comment' &&
+       github.event.issue.pull_request &&
+       github.event.comment.user.type != 'Bot') ||
+      (github.event_name == 'pull_request_review_comment' &&
+       github.event.comment.user.type != 'Bot') ||
+      (github.event_name == 'pull_request_review' &&
+       github.event.review.user.type != 'Bot' &&
+       github.event.review.body != '')
+    runs-on: ubuntu-latest
+    outputs:
+      should_run: ${{ steps.route.outputs.should-run }}
+      trigger_mode: ${{ steps.route.outputs.trigger-mode }}
+      model: ${{ steps.route.outputs.model }}
+      model_tier: ${{ steps.route.outputs.model_tier }}
+      thinking_level: ${{ steps.route.outputs.thinking-level }}
+      pr_number: ${{ steps.route.outputs.pr-number }}
+      reviewer_login: ${{ steps.route.outputs.reviewer-login }}
+      reviewer_prompt: ${{ steps.route.outputs.reviewer-prompt }}
+      comment_id: ${{ steps.route.outputs.comment-id }}
+      comment_kind: ${{ steps.route.outputs.comment-kind }}
+      comment_context: ${{ steps.route.outputs.comment-context }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+
+      - name: Route PR event to Flash-Lite, Hydrogen, or Neon
+        id: route
+        uses: ./actions/route-pr-review
+        with:
+          event-name: ${{ github.event_name }}
+          event-action: ${{ github.event.action }}
+          event-payload-json: ${{ toJson(github.event) }}
+          repository: ${{ github.repository }}
+          summary-model: gemini-3.5-flash-lite
+          hydrogen-model: gemini-4-hydrogen
+          neon-model: gemini-4-neon
+          manual-pr-number: ${{ github.event.inputs.pr_number || '' }}
+          manual-model: ${{ github.event.inputs.model || 'flash-lite' }}
+          manual-prompt: ${{ github.event.inputs.reviewer_prompt || '' }}
+
+  ai-review:
+    name: ai-review
+    needs: [route-review]
+    if: needs.route-review.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+
+      - name: Run Gemini AI PR Summary or Review
+        uses: ./actions/run-gemini-review
+        with:
+          github-token: ${{ github.token }}
+          gemini-api-key: ${{ secrets.GEMINI_API_KEY }}
+          repository: ${{ github.repository }}
+          pr-number: ${{ needs.route-review.outputs.pr_number }}
+          trigger-mode: ${{ needs.route-review.outputs.trigger_mode }}
+          model: ${{ needs.route-review.outputs.model }}
+          model-tier: ${{ needs.route-review.outputs.model_tier }}
+          summary-model: gemini-3.5-flash-lite
+          thinking-level: ${{ needs.route-review.outputs.thinking_level }}
+          reviewer-login: ${{ needs.route-review.outputs.reviewer_login }}
+          reviewer-prompt: ${{ needs.route-review.outputs.reviewer_prompt }}
+          comment-id: ${{ needs.route-review.outputs.comment_id }}
+          comment-kind: ${{ needs.route-review.outputs.comment_kind }}
+          comment-context: ${{ needs.route-review.outputs.comment_context }}
+          api-url: ${{ github.api_url }}

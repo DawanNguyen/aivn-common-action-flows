@@ -1,12 +1,12 @@
 name: Route Pull Request AI Review
-description: Evaluate trigger rules, authorization, and mention syntax to route PR reviews to Gemini 4 Hydrogen or Gemini 4 Neon.
+description: Evaluate trigger rules, authorization, and mention syntax to route PR summaries to Gemini 3.5 Flash-Lite and reviewer mentions to Gemini 4 Hydrogen or Neon.
 
 inputs:
   event-name:
     description: GitHub event name (pull_request, issue_comment, pull_request_review_comment, pull_request_review, workflow_dispatch)
     required: true
   event-action:
-    description: GitHub event action (opened, ready_for_review, reopened, created, submitted, etc.)
+    description: GitHub event action (opened, synchronize, ready_for_review, reopened, created, submitted, etc.)
     required: false
     default: ""
   event-payload-json:
@@ -15,16 +15,16 @@ inputs:
   repository:
     description: Base repository full name (owner/repo)
     required: true
-  small-pr-model:
-    description: Google AI API model ID for small PR summaries (< 150 reviewable lines)
+  summary-model:
+    description: Google AI API model ID used on PR creation and new commits
     required: false
     default: "gemini-3.5-flash-lite"
   hydrogen-model:
-    description: Google AI API model ID for Gemini 4 Hydrogen (large PR summaries >= 150 lines and Hydrogen mentions)
+    description: Google AI API model ID for Gemini 4 Hydrogen (reviewer-called only)
     required: false
     default: "gemini-4-hydrogen"
   neon-model:
-    description: Google AI API model ID for Gemini 4 Neon
+    description: Google AI API model ID for Gemini 4 Neon (reviewer-called only)
     required: false
     default: "gemini-4-neon"
   hydrogen-triggers:
@@ -40,21 +40,17 @@ inputs:
     required: false
     default: "OWNER,MEMBER,COLLABORATOR"
   skip-drafts:
-    description: Skip automatic PR-creation reviews on draft pull requests
+    description: Skip automatic PR summaries on draft pull requests
     required: false
     default: "true"
   skip-label:
-    description: Pull request label name that opts out of automatic PR-creation reviews
+    description: Pull request label name that opts out of automatic PR summaries
     required: false
     default: "skip-ai-review"
   allow-fork-prs:
     description: Allow running on fork pull requests (keep false to protect API secrets)
     required: false
     default: "false"
-  auto-thinking-level:
-    description: Thinking level for automatic PR-creation reviews (LOW, MEDIUM, HIGH, XHIGH)
-    required: false
-    default: "MEDIUM"
   hydrogen-thinking-level:
     description: Thinking level for reviewer-mentioned Hydrogen reviews (LOW, MEDIUM, HIGH, XHIGH)
     required: false
@@ -70,7 +66,7 @@ inputs:
   manual-model:
     description: Model tier when invoked via workflow_dispatch (flash-lite, hydrogen, or neon)
     required: false
-    default: "hydrogen"
+    default: "flash-lite"
   manual-prompt:
     description: Optional focus prompt when invoked via workflow_dispatch
     required: false
@@ -78,19 +74,19 @@ inputs:
 
 outputs:
   should-run:
-    description: Whether an AI review should run (true/false)
+    description: Whether an AI summary or review should run (true/false)
     value: ${{ steps.route.outputs.should_run }}
   trigger-mode:
     description: Trigger category (pr-created, reviewer-mention, manual, or skipped)
     value: ${{ steps.route.outputs.trigger_mode }}
   model:
-    description: Selected Google AI API model ID (gemini-4-hydrogen or gemini-4-neon)
+    description: Selected Google AI API model ID
     value: ${{ steps.route.outputs.model }}
   model-tier:
-    description: Friendly tier name (hydrogen or neon)
+    description: Friendly tier name (flash-lite, hydrogen, or neon)
     value: ${{ steps.route.outputs.model_tier }}
   thinking-level:
-    description: Configured thinking level (LOW, MEDIUM, HIGH, XHIGH)
+    description: Configured thinking level (LOW, MEDIUM, HIGH, XHIGH, or empty for flash-lite)
     value: ${{ steps.route.outputs.thinking_level }}
   pr-number:
     description: Target pull request number
@@ -99,7 +95,7 @@ outputs:
     description: GitHub username who triggered the review
     value: ${{ steps.route.outputs.reviewer_login }}
   reviewer-prompt:
-    description: Extracted reviewer instructions or question (empty for auto PR review)
+    description: Extracted reviewer instructions or question (empty for auto PR summary)
     value: ${{ steps.route.outputs.reviewer_prompt }}
   comment-id:
     description: Triggering comment ID if triggered by a comment
@@ -125,7 +121,7 @@ runs:
         INPUT_EVENT_ACTION: ${{ inputs.event-action }}
         INPUT_EVENT_PAYLOAD_JSON: ${{ inputs.event-payload-json }}
         INPUT_REPOSITORY: ${{ inputs.repository }}
-        INPUT_SMALL_PR_MODEL: ${{ inputs.small-pr-model }}
+        INPUT_SUMMARY_MODEL: ${{ inputs.summary-model }}
         INPUT_HYDROGEN_MODEL: ${{ inputs.hydrogen-model }}
         INPUT_NEON_MODEL: ${{ inputs.neon-model }}
         INPUT_HYDROGEN_TRIGGERS: ${{ inputs.hydrogen-triggers }}
@@ -134,7 +130,6 @@ runs:
         INPUT_SKIP_DRAFTS: ${{ inputs.skip-drafts }}
         INPUT_SKIP_LABEL: ${{ inputs.skip-label }}
         INPUT_ALLOW_FORK_PRS: ${{ inputs.allow-fork-prs }}
-        INPUT_AUTO_THINKING_LEVEL: ${{ inputs.auto-thinking-level }}
         INPUT_HYDROGEN_THINKING_LEVEL: ${{ inputs.hydrogen-thinking-level }}
         INPUT_NEON_THINKING_LEVEL: ${{ inputs.neon-thinking-level }}
         INPUT_MANUAL_PR_NUMBER: ${{ inputs.manual-pr-number }}
