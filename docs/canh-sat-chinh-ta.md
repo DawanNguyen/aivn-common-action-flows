@@ -7,9 +7,7 @@ Reusable GitHub Actions workflow that invokes Gemini 4 Hydrogen (`gemini-4-hydro
 `@CanhSatChinhTa` inspects the pull request title, description, and changed text (Markdown, LaTeX, documentation, comments, docstrings, and UI copy) for two categories:
 
 1. **Grammar and spelling (English and Vietnamese):** typos, missing or misplaced Vietnamese diacritics, punctuation issues, agreement errors, and awkward wording.
-2. **AI slop terms (English `P0`-`P10` and Vietnamese `V1`-`V8`):** inflated claims, filler phrasing, formulaic transitions, over-bolded lists, and AI cliches defined in [ai-slop-rules.md](./ai-slop-rules.md). This includes leftover chat text, unfilled placeholders, and unnamed authority.
-
-Semicolons and colons in document text are reported as `Warning (punctuation)`, with exemptions listed under `P7`. A model reads the rules and posts a comment, so no finding fails a check and some matches can be missed. The flow does not verify references or DOIs.
+2. **AI slop terms (English `P1`-`P10` and Vietnamese `V1`-`V8`):** inflated claims, filler phrasing, formulaic transitions, over-bolded lists, and AI cliches defined in [ai-slop-rules.md](./ai-slop-rules.md).
 
 ## Caller Setup
 

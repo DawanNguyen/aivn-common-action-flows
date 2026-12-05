@@ -3,8 +3,6 @@
 ## [Unreleased]
 
 ### Changed
-- Expanded the `canh-sat-chinh-ta` AI-slop rules with leftover chat text and placeholders (`P0`), inflated significance, newer vocabulary, avoidance of `is` and `has`, unnamed authority, more negative contrasts, trailing `-ing` comments, challenges-then-hope endings, a citation check pointer, more Vietnamese phrases, and exceptions for correct technical terms.
-- `canh-sat-chinh-ta` now reports semicolons and colons in document text as non-failing `Warning (punctuation)` findings, and keeps suggested fixes in the language of the original text.
 - Updated `pr-summary` `Change Log` table format in `actions/run-gemini-review` to embed direct commit links in the `Commit` column, replace `Event` with `Commit Date` (`YYYY/MM/DD HH:mm` in local timezone, defaulting to `Asia/Ho_Chi_Minh` with configurable `timezone` input), and sort commits with the latest commit first.
 
 ## [1.5.1] - 2026-12-05
