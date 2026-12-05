@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Changed
+- Updated `pr-summary` `Change Log` table format in `actions/run-gemini-review` to embed direct commit links in the `Commit` column, replace `Event` with `Commit Date` (`YYYY/MM/DD HH:mm` in local timezone, defaulting to `Asia/Ho_Chi_Minh` with configurable `timezone` input), and sort commits with the latest commit first.
+
 ## [1.5.1] - 2026-12-05
 
 ### Fixed

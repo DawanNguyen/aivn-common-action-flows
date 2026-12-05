@@ -107,7 +107,16 @@ class TestRunGeminiReview(unittest.TestCase):
                 )
             if method == "GET" and "/pulls/15/commits" in url:
                 return 200, json.dumps(
-                    [{"sha": "abcdef1234567890", "commit": {"message": "feat: add cache\n\ndetails"}}]
+                    [
+                        {
+                            "sha": "abcdef1234567890",
+                            "html_url": "https://github.com/org/repo/commit/abcdef1234567890",
+                            "commit": {
+                                "message": "feat: add cache\n\ndetails",
+                                "committer": {"date": "2026-12-05T03:19:48Z"},
+                            },
+                        }
+                    ]
                 )
             if method == "POST" and "models/gemini-3.5-flash-lite:generateContent" in url:
                 self.assertEqual(headers.get("x-goog-api-key"), "secret-gemini-key")
@@ -168,7 +177,10 @@ class TestRunGeminiReview(unittest.TestCase):
         self.assertIn("### Review Focus", posted_body)
         self.assertIn("### Verification & Gaps", posted_body)
         self.assertIn("### Change Log", posted_body)
-        self.assertIn("`abcdef1`", posted_body)
+        self.assertIn("| Commit | Commit Date | Title | Summary |", posted_body)
+        self.assertNotIn("| Event |", posted_body)
+        self.assertIn("[`abcdef1`](https://github.com/org/repo/commit/abcdef1234567890)", posted_body)
+        self.assertIn("`2026/12/05 10:19`", posted_body)
         self.assertIn("Adds TTL lookup in src/cache.py.", posted_body)
         self.assertIn("1 file(s) reviewed (+20 / -0)", posted_body)
         self.assertNotIn("**Model**", posted_body)
@@ -276,7 +288,9 @@ class TestRunGeminiReview(unittest.TestCase):
         prior_changelog = [
             {
                 "sha": "1111111",
-                "event": "opened",
+                "url": "https://github.com/org/repo/commit/1111111111111111",
+                "committed_at": "2026-12-04T20:30:00Z",
+                "commit_date": "2026/12/05 03:30",
                 "title": "feat: initial cache",
                 "summary": "Adds initial cache module.",
             }
@@ -335,7 +349,14 @@ class TestRunGeminiReview(unittest.TestCase):
                             }
                         ],
                         "commits": [
-                            {"sha": "2222222222222222", "commit": {"message": "fix: add retry helper"}},
+                            {
+                                "sha": "2222222222222222",
+                                "html_url": "https://github.com/org/repo/commit/2222222222222222",
+                                "commit": {
+                                    "message": "fix: add retry helper",
+                                    "committer": {"date": "2026-12-05T04:45:12Z"},
+                                },
+                            },
                         ],
                     }
                 )
@@ -401,10 +422,121 @@ class TestRunGeminiReview(unittest.TestCase):
         self.assertIn("### Summary", posted)
         self.assertNotIn("Latest", posted)
         self.assertIn("2 file(s) reviewed (+32 / -0)", posted)
-        self.assertIn("`1111111` | `opened`", posted)
-        self.assertIn("`2222222` | `synchronize`", posted)
+        self.assertIn("| Commit | Commit Date | Title | Summary |", posted)
+        self.assertNotIn("| Event |", posted)
+        row_new = "[`2222222`](https://github.com/org/repo/commit/2222222222222222) | `2026/12/05 11:45`"
+        row_old = "[`1111111`](https://github.com/org/repo/commit/1111111111111111) | `2026/12/05 03:30`"
+        self.assertIn(row_new, posted)
+        self.assertIn(row_old, posted)
+        self.assertLess(posted.index(row_new), posted.index(row_old))
         self.assertIn("Adds initial cache module.", posted)
         self.assertIn("Adds retry helper for transient errors.", posted)
+
+    def test_changelog_sorts_latest_first_including_subminute_and_custom_timezone(self):
+        commits = [
+            {
+                "sha": "aaaaaaa111111111",
+                "message": "chore: first",
+                "committed_at": "2026-12-05T01:00:10Z",
+                "html_url": "",
+            },
+            {
+                "sha": "bbbbbbb222222222",
+                "message": "feat: same minute later",
+                "committed_at": "2026-12-05T01:00:50Z",
+                "html_url": "",
+            },
+            {
+                "sha": "ccccccc333333333",
+                "message": "fix: newest",
+                "committed_at": "2026-12-05T02:15:00Z",
+                "html_url": "https://ghes.example.com/org/repo/commit/ccccccc333333333",
+            },
+        ]
+        rendered = rev_mod.render_pr_summary_markdown(
+            raw_output=json.dumps(
+                {
+                    **SAMPLE_SUMMARY_JSON,
+                    "commit_changes": [
+                        {"sha": "aaaaaaa", "summary": "First commit."},
+                        {"sha": "bbbbbbb", "summary": "Second commit same minute."},
+                        {"sha": "ccccccc", "summary": "Third newest commit."},
+                    ],
+                }
+            ),
+            included_count=1,
+            skipped_count=0,
+            total_additions=10,
+            total_deletions=2,
+            commits_for_run=commits,
+            repo_web_url="https://github.com/org/repo",
+            timezone_name="Asia/Ho_Chi_Minh",
+        )
+        pos_c = rendered.index("[`ccccccc`](https://ghes.example.com/org/repo/commit/ccccccc333333333)")
+        pos_b = rendered.index("[`bbbbbbb`](https://github.com/org/repo/commit/bbbbbbb222222222)")
+        pos_a = rendered.index("[`aaaaaaa`](https://github.com/org/repo/commit/aaaaaaa111111111)")
+        self.assertLess(pos_c, pos_b)
+        self.assertLess(pos_b, pos_a)
+        self.assertIn("`2026/12/05 09:15`", rendered)
+        self.assertIn("`2026/12/05 08:00`", rendered)
+
+        rendered_utc = rev_mod.render_pr_summary_markdown(
+            raw_output="Plain fallback summary text",
+            included_count=1,
+            skipped_count=0,
+            total_additions=1,
+            total_deletions=0,
+            commits_for_run=commits,
+            repo_web_url="https://github.com/org/repo",
+            timezone_name="UTC",
+        )
+        self.assertIn("| Commit | Commit Date | Title | Summary |", rendered_utc)
+        self.assertIn("`2026/12/05 02:15`", rendered_utc)
+        self.assertIn("`2026/12/05 01:00`", rendered_utc)
+        self.assertLess(rendered_utc.index("ccccccc"), rendered_utc.index("bbbbbbb"))
+        self.assertLess(rendered_utc.index("bbbbbbb"), rendered_utc.index("aaaaaaa"))
+
+        rendered_offset = rev_mod.render_pr_summary_markdown(
+            raw_output=json.dumps(SAMPLE_SUMMARY_JSON),
+            included_count=1,
+            skipped_count=0,
+            total_additions=1,
+            total_deletions=0,
+            commits_for_run=[commits[2]],
+            repo_web_url="https://github.com/org/repo",
+            timezone_name="+09:00",
+        )
+        self.assertIn("`2026/12/05 11:15`", rendered_offset)
+
+    def test_legacy_event_changelog_migrates_cleanly_and_sorts_after_dated_commits(self):
+        legacy_comment = (
+            f"{rev_mod.AUTO_SUMMARY_MARKER}\n"
+            f"{rev_mod.encode_changelog_marker([{'sha': '1111111', 'event': 'opened', 'title': 'old', 'summary': 'Old summary.'}])}\n"
+        )
+        extracted = rev_mod.extract_existing_changelog(legacy_comment)
+        merged = rev_mod.merge_changelog(
+            existing_entries=extracted,
+            commits_for_run=[
+                {
+                    "sha": "2222222222222222",
+                    "message": "new",
+                    "committed_at": "2026-12-05T03:00:00Z",
+                    "html_url": "",
+                }
+            ],
+            model_commit_changes=[{"sha": "2222222", "summary": "New summary."}],
+            repo_web_url="https://github.com/org/repo",
+            timezone_name="Asia/Ho_Chi_Minh",
+        )
+        self.assertEqual(len(merged), 2)
+        self.assertEqual(merged[0]["sha"], "2222222")
+        self.assertEqual(merged[0]["commit_date"], "2026/12/05 10:00")
+        self.assertEqual(merged[0]["url"], "https://github.com/org/repo/commit/2222222222222222")
+        self.assertEqual(merged[1]["sha"], "1111111")
+        self.assertEqual(merged[1]["commit_date"], "")
+        self.assertEqual(merged[1]["url"], "https://github.com/org/repo/commit/1111111")
+        section = "\n".join(rev_mod.render_changelog_section(merged))
+        self.assertIn("| [`1111111`](https://github.com/org/repo/commit/1111111) | - | `old` | Old summary. |", section)
 
     def test_rejects_missing_pr_number_before_pr_exists(self):
         with self.assertRaises(SystemExit) as ctx:
