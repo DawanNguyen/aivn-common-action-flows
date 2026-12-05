@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-05
+
 ### Fixed
 - Auto-detect SHA-256 Git repositories (64-character `github.sha`) and export `GIT_DEFAULT_HASH=sha256` before `actions/checkout@v5` in `pr-summary.yml`, `canh-sat-chinh-ta.yml`, `auto-pr-summary.yml`, and `auto-canh-sat-chinh-ta.yml` so PR review checkouts succeed on SHA-256 repositories.
 
