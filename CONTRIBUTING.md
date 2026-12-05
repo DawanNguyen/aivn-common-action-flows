@@ -35,6 +35,9 @@ fix(overleaf): redact project ID from git stderr output
 docs: add multi-project mapping example to validate-latex guide
 ```
 
+### No AI Attribution
+Commits and pull request descriptions carry no AI attribution, such as a `Co-Authored-By` trailer naming Claude or a "Generated with Claude Code" line. This also applies to tag messages, merge messages, and release notes.
+
 ### Files, Folders, Inputs & Secrets
 
 | Category | Location | Convention | Example |
