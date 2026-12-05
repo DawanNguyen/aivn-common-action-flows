@@ -326,6 +326,10 @@ class TestWorkflowAndActionYaml(unittest.TestCase):
         self.assertEqual(route_step["with"]["allowed-modes"], "summary")
         review_uses = [str(step.get("uses", "")) for step in jobs["ai-review"].get("steps", [])]
         self.assertTrue(any("actions/run-gemini-review@" in u for u in review_uses))
+        ai_steps = jobs["ai-review"]["steps"]
+        checkout_idx = next(i for i, s in enumerate(ai_steps) if str(s.get("uses", "")).startswith("actions/checkout@"))
+        self.assertGreater(checkout_idx, 0)
+        self.assertIn("GIT_DEFAULT_HASH", str(ai_steps[checkout_idx - 1].get("run", "")))
 
         dogfood = yaml.safe_load(
             (REPO_ROOT / ".github" / "workflows" / "auto-pr-summary.yml").read_text(encoding="utf-8")
@@ -334,6 +338,11 @@ class TestWorkflowAndActionYaml(unittest.TestCase):
         self.assertNotIn("issue_comment", dogfood[True])
         self.assertEqual(dogfood[True]["pull_request"]["types"], ["opened", "synchronize", "ready_for_review", "reopened"])
         self.assertEqual(list(dogfood["jobs"].keys()), ["route-review", "ai-review"])
+        for job_name in ("route-review", "ai-review"):
+            j_steps = dogfood["jobs"][job_name]["steps"]
+            c_idx = next(i for i, s in enumerate(j_steps) if str(s.get("uses", "")).startswith("actions/checkout@"))
+            self.assertGreater(c_idx, 0)
+            self.assertIn("GIT_DEFAULT_HASH", str(j_steps[c_idx - 1].get("run", "")))
 
         caller = yaml.safe_load((REPO_ROOT / "templates" / "caller-pr-summary.yml").read_text(encoding="utf-8"))
         self.assertNotIn("push", caller[True])
@@ -377,6 +386,10 @@ class TestWorkflowAndActionYaml(unittest.TestCase):
         route_step = jobs["route-review"]["steps"][0]
         self.assertIn("actions/route-pr-review@", str(route_step.get("uses", "")))
         self.assertEqual(route_step["with"]["allowed-modes"], "canh-sat-chinh-ta")
+        ai_steps = jobs["ai-review"]["steps"]
+        checkout_idx = next(i for i, s in enumerate(ai_steps) if str(s.get("uses", "")).startswith("actions/checkout@"))
+        self.assertGreater(checkout_idx, 0)
+        self.assertIn("GIT_DEFAULT_HASH", str(ai_steps[checkout_idx - 1].get("run", "")))
 
         dogfood = yaml.safe_load(
             (REPO_ROOT / ".github" / "workflows" / "auto-canh-sat-chinh-ta.yml").read_text(encoding="utf-8")
@@ -387,6 +400,11 @@ class TestWorkflowAndActionYaml(unittest.TestCase):
         self.assertEqual(dogfood[True]["pull_request_review_comment"]["types"], ["created"])
         self.assertEqual(dogfood[True]["pull_request_review"]["types"], ["submitted"])
         self.assertEqual(list(dogfood["jobs"].keys()), ["route-review", "ai-review"])
+        for job_name in ("route-review", "ai-review"):
+            j_steps = dogfood["jobs"][job_name]["steps"]
+            c_idx = next(i for i, s in enumerate(j_steps) if str(s.get("uses", "")).startswith("actions/checkout@"))
+            self.assertGreater(c_idx, 0)
+            self.assertIn("GIT_DEFAULT_HASH", str(j_steps[c_idx - 1].get("run", "")))
 
         caller = yaml.safe_load((REPO_ROOT / "templates" / "caller-canh-sat-chinh-ta.yml").read_text(encoding="utf-8"))
         self.assertNotIn("push", caller[True])

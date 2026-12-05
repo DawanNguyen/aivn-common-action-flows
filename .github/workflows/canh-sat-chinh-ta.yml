@@ -140,6 +140,16 @@ jobs:
       pull-requests: write
       issues: write
     steps:
+      - name: Detect Git object format
+        env:
+          CHECKOUT_REF: ${{ github.sha }}
+        run: |
+          if [ "${#CHECKOUT_REF}" -eq 64 ]; then
+            echo "GIT_DEFAULT_HASH=sha256" >> "${GITHUB_ENV}"
+          else
+            echo "GIT_DEFAULT_HASH=sha1" >> "${GITHUB_ENV}"
+          fi
+
       - name: Checkout base repository for bilingual slop rules
         uses: actions/checkout@v5
         with:
