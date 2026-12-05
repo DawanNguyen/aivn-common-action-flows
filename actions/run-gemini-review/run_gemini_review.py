@@ -397,10 +397,12 @@ def build_prompts(
             "Check the pull request title, description, and changed text in the diff (Markdown, LaTeX, docs, "
             "comments, docstrings, and UI strings) for two things only: "
             "(1) Grammar, spelling, diacritics, and punctuation errors in both English and Vietnamese; "
-            "(2) AI Slop terms and phrasing in both English (P1-P10) and Vietnamese (V1-V8) defined in the "
+            "(2) AI Slop terms and phrasing in both English (P0-P10) and Vietnamese (V1-V8) defined in the "
             "AI Slop & Grammar Rules below. "
             "Output a concise Markdown table (`File / Location`, `Category`, `Original`, `Suggested Fix`) plus "
-            "brief actionable notes, or state cleanly if no issues were found. Never output emojis or icons."
+            "brief actionable notes, or state cleanly if no issues were found. "
+            "Keep each suggested fix in the language of the original text, so Vietnamese stays Vietnamese. "
+            "Never output emojis or icons."
         )
 
     system_lines = [

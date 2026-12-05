@@ -282,6 +282,8 @@ class TestRunGeminiReview(unittest.TestCase):
         self.assertEqual(len(comment_posts), 1)
         posted = json.loads(comment_posts[0][3].decode("utf-8"))["body"]
         self.assertIn("## CanhSatChinhTa (Grammar & AI Slop Check)", posted)
+        gemini_bodies = [c[3].decode("utf-8") for c in calls if "generateContent" in c[1]]
+        self.assertIn("Vietnamese stays Vietnamese", gemini_bodies[0])
         self.assertIn("<!-- aivn-ai-review:mention-canh-sat-chinh-ta -->", posted)
 
     def test_synchronize_push_updates_whole_pr_summary_and_appends_incremental_changelog(self):
@@ -613,6 +615,28 @@ class TestRunGeminiReview(unittest.TestCase):
         self.assertEqual(docs_slop, builtin_slop)
         self.assertIn("English AI-Slop & Grammar Rules", docs_slop)
         self.assertIn("Vietnamese AI-Slop & Grammar Rules", docs_slop)
+
+    def test_builtin_slop_rules_load_untruncated_with_current_patterns(self):
+        path = REPO_ROOT / "actions" / "run-gemini-review" / "ai-slop-rules.md"
+        full = path.read_text(encoding="utf-8").strip()
+        # load_slop_rules cuts the file at its max_chars, which would drop the last rules silently.
+        self.assertEqual(rev_mod.load_text_file(str(path), max_chars=16000), full)
+        for expected in (
+            "`P0` Leftover Chat Text and Placeholders",
+            "inflated significance",
+            "avoiding `is` and `has`",
+            "unnamed authority",
+            "trailing `-ing` comment",
+            "Challenges-then-hope",
+            "negative contrasts",
+            "correct technical uses",
+            "`Warning (punctuation)`",
+            "Never propose a changed quotation or title",
+            "does not verify that references or DOIs exist",
+            "stays in Vietnamese",
+            "tương lai đầy hứa hẹn",
+        ):
+            self.assertIn(expected, full)
 
     def test_sanitize_redacts_secrets_on_gemini_error(self):
         def failing_http(method: str, url: str, headers: dict[str, str], body: bytes | None):
