@@ -59,6 +59,16 @@ jobs:
       comment_kind: ${{ steps.route.outputs.comment-kind }}
       comment_context: ${{ steps.route.outputs.comment-context }}
     steps:
+      - name: Detect Git object format
+        env:
+          CHECKOUT_REF: ${{ github.sha }}
+        run: |
+          if [ "${#CHECKOUT_REF}" -eq 64 ]; then
+            echo "GIT_DEFAULT_HASH=sha256" >> "${GITHUB_ENV}"
+          else
+            echo "GIT_DEFAULT_HASH=sha1" >> "${GITHUB_ENV}"
+          fi
+
       - name: Checkout repository
         uses: actions/checkout@v5
         with:
@@ -84,6 +94,16 @@ jobs:
     if: needs.route-review.outputs.should_run == 'true'
     runs-on: ubuntu-latest
     steps:
+      - name: Detect Git object format
+        env:
+          CHECKOUT_REF: ${{ github.sha }}
+        run: |
+          if [ "${#CHECKOUT_REF}" -eq 64 ]; then
+            echo "GIT_DEFAULT_HASH=sha256" >> "${GITHUB_ENV}"
+          else
+            echo "GIT_DEFAULT_HASH=sha1" >> "${GITHUB_ENV}"
+          fi
+
       - name: Checkout repository
         uses: actions/checkout@v5
         with:
