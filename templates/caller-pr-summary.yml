@@ -43,6 +43,7 @@ jobs:
       allow_fork_prs: false
       include_globs: "*"
       review_language: English
+      timezone: Asia/Ho_Chi_Minh
       manual_pr_number: ${{ github.event.inputs.pr_number || '' }}
       manual_prompt: ${{ github.event.inputs.reviewer_prompt || '' }}
     secrets: inherit

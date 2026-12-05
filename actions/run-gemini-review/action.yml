@@ -113,6 +113,10 @@ inputs:
     description: Language for the AI review output (e.g. English, Vietnamese)
     required: false
     default: "English"
+  timezone:
+    description: IANA timezone name or UTC offset for Commit Date formatting in Change Log
+    required: false
+    default: "Asia/Ho_Chi_Minh"
   api-url:
     description: GitHub REST API base URL
     required: false
@@ -176,6 +180,7 @@ runs:
         INPUT_REPO_RULES_FILE: ${{ inputs.repo-rules-file }}
         INPUT_CUSTOM_INSTRUCTIONS: ${{ inputs.custom-instructions }}
         INPUT_REVIEW_LANGUAGE: ${{ inputs.review-language }}
+        INPUT_TIMEZONE: ${{ inputs.timezone }}
         INPUT_API_URL: ${{ inputs.api-url }}
         INPUT_GEMINI_API_BASE_URL: ${{ inputs.gemini-api-base-url }}
         INPUT_DRY_RUN: ${{ inputs.dry-run }}

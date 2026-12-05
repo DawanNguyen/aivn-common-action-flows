@@ -13,12 +13,16 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime, timedelta, timezone, tzinfo
 from typing import Any, Callable
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 AUTO_SUMMARY_MARKER = "<!-- aivn-ai-review:auto-summary -->"
 LEGACY_AUTO_HYDROGEN_MARKER = "<!-- aivn-ai-review:auto-hydrogen -->"
 CHANGELOG_MARKER_RE = re.compile(r"<!-- aivn-ai-review:changelog (.*?) -->", re.DOTALL)
 MENTION_MARKER_PREFIX = "<!-- aivn-ai-review:mention-"
+DEFAULT_TIMEZONE = "Asia/Ho_Chi_Minh"
+UTC_OFFSET_RE = re.compile(r"^(?:(?:UTC|GMT)\s*)?([+-])(\d{1,2})(?::?(\d{2}))?$", re.IGNORECASE)
 DEFAULT_EXCLUDE_GLOBS = (
     "*.lock,package-lock.json,pnpm-lock.yaml,yarn.lock,poetry.lock,uv.lock,"
     "*.min.js,*.min.css,*.pdf,*.epub,*.png,*.jpg,*.jpeg,*.gif,*.webp,*.ico,*.woff*,*.ttf"
@@ -552,6 +556,88 @@ def call_gemini_api(
     )
 
 
+def resolve_timezone(tz_name: str = DEFAULT_TIMEZONE) -> tzinfo | None:
+    """Resolve an IANA timezone name or UTC offset into a tzinfo (None for OS local)."""
+    raw = (tz_name or "").strip() or DEFAULT_TIMEZONE
+    if raw.lower() in ("local", "system"):
+        return None
+    if raw.upper() in ("UTC", "GMT", "Z"):
+        return timezone.utc
+
+    offset_match = UTC_OFFSET_RE.match(raw)
+    if offset_match:
+        sign = -1 if offset_match.group(1) == "-" else 1
+        hours = int(offset_match.group(2))
+        minutes = int(offset_match.group(3) or "0")
+        if hours <= 23 and minutes <= 59:
+            return timezone(sign * timedelta(hours=hours, minutes=minutes))
+
+    try:
+        return ZoneInfo(raw)
+    except (ZoneInfoNotFoundError, KeyError, ValueError):
+        if raw in ("Asia/Ho_Chi_Minh", "Asia/Saigon"):
+            return timezone(timedelta(hours=7))
+        print(
+            f"::warning::Unknown timezone '{raw}'; falling back to {DEFAULT_TIMEZONE}.",
+            file=sys.stderr,
+        )
+        try:
+            return ZoneInfo(DEFAULT_TIMEZONE)
+        except (ZoneInfoNotFoundError, KeyError, ValueError):
+            return timezone(timedelta(hours=7))
+
+
+def parse_iso_timestamp(raw_ts: str) -> datetime | None:
+    """Parse an ISO-8601 timestamp string into a timezone-aware UTC-compatible datetime."""
+    text = (raw_ts or "").strip()
+    if not text:
+        return None
+    if text.endswith(("Z", "z")):
+        text = text[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
+def format_commit_date(raw_ts: str, timezone_name: str = DEFAULT_TIMEZONE) -> str:
+    """Format an ISO-8601 commit timestamp as YYYY/MM/DD HH:mm in the target timezone."""
+    dt = parse_iso_timestamp(raw_ts)
+    if dt is None:
+        return ""
+    tz = resolve_timezone(timezone_name)
+    local_dt = dt.astimezone(tz)
+    return local_dt.strftime("%Y/%m/%d %H:%M")
+
+
+def resolve_repo_web_url(pr_data: dict[str, Any], repository: str = "") -> str:
+    """Resolve the repository's web base URL (supporting GitHub.com and GHES)."""
+    base_repo_url = str(((pr_data.get("base") or {}).get("repo") or {}).get("html_url") or "").strip()
+    if base_repo_url:
+        return base_repo_url.rstrip("/")
+    pr_html_url = str(pr_data.get("html_url") or "").strip()
+    if "/pull/" in pr_html_url:
+        return pr_html_url.split("/pull/", 1)[0].rstrip("/")
+    repo_slug = repository.strip("/")
+    if repo_slug:
+        return f"https://github.com/{repo_slug}"
+    return ""
+
+
+def _build_commit_url(sha: str, html_url: str, repo_web_url: str) -> str:
+    cleaned_url = (html_url or "").strip()
+    if cleaned_url:
+        return cleaned_url
+    cleaned_sha = (sha or "").strip()
+    cleaned_repo = (repo_web_url or "").strip().rstrip("/")
+    if cleaned_repo and cleaned_sha:
+        return f"{cleaned_repo}/commit/{cleaned_sha}"
+    return ""
+
+
 def extract_existing_changelog(comment_body: str) -> list[dict[str, str]]:
     """Extract persisted per-commit changelog rows from an existing summary comment."""
     if not comment_body:
@@ -567,7 +653,9 @@ def extract_existing_changelog(comment_body: str) -> list[dict[str, str]]:
                         out.append(
                             {
                                 "sha": str(item.get("sha", "")).strip()[:7],
-                                "event": str(item.get("event", "")).strip(),
+                                "url": str(item.get("url", "")).strip(),
+                                "committed_at": str(item.get("committed_at", "")).strip(),
+                                "commit_date": str(item.get("commit_date") or item.get("date") or "").strip(),
                                 "title": str(item.get("title", "")).strip(),
                                 "summary": str(item.get("summary", "")).strip(),
                             }
@@ -584,14 +672,38 @@ def encode_changelog_marker(entries: list[dict[str, str]]) -> str:
     return f"<!-- aivn-ai-review:changelog {raw} -->"
 
 
+def _changelog_sort_key(
+    entry: dict[str, str],
+    origin_group: int,
+    seq: int,
+    timezone_name: str,
+) -> tuple[int, float, int, int]:
+    dt = parse_iso_timestamp(entry.get("committed_at", ""))
+    if dt is not None:
+        return (1, dt.timestamp(), origin_group, seq)
+    date_str = str(entry.get("commit_date", "")).strip()
+    if date_str and date_str != "-":
+        try:
+            parsed = datetime.strptime(date_str, "%Y/%m/%d %H:%M")
+            tz = resolve_timezone(timezone_name)
+            parsed = parsed.replace(tzinfo=tz) if tz is not None else parsed.astimezone()
+            return (1, parsed.timestamp(), origin_group, seq)
+        except ValueError:
+            pass
+    return (0, 0.0, origin_group, seq)
+
+
 def merge_changelog(
     *,
     existing_entries: list[dict[str, str]],
     commits_for_run: list[dict[str, Any]],
     model_commit_changes: list[Any],
-    event_action: str,
+    event_action: str = "",
+    repo_web_url: str = "",
+    timezone_name: str = DEFAULT_TIMEZONE,
 ) -> list[dict[str, str]]:
-    """Append or update per-commit changelog entries while preserving prior commits."""
+    """Merge per-commit changelog entries, refresh links/dates, and sort latest commit first."""
+    del event_action  # Kept for signature backwards compatibility; Event column replaced by Commit Date.
     ai_by_sha: list[tuple[str, str]] = []
     for item in model_commit_changes:
         if isinstance(item, dict):
@@ -607,29 +719,87 @@ def merge_changelog(
                 return desc
         return fallback_title or "Updated pull request."
 
-    merged: list[dict[str, str]] = list(existing_entries)
-    index_by_sha = {e["sha"].lower(): idx for idx, e in enumerate(merged) if e.get("sha")}
+    merged_records: list[tuple[dict[str, str], int, int]] = []
+    index_by_sha: dict[str, int] = {}
 
-    for commit in commits_for_run:
+    for idx, existing in enumerate(existing_entries):
+        short_sha = str(existing.get("sha", "")).strip()[:7]
+        if not short_sha:
+            continue
+        committed_at = str(existing.get("committed_at", "")).strip()
+        commit_date = format_commit_date(committed_at, timezone_name) or str(
+            existing.get("commit_date", "")
+        ).strip()
+        url = _build_commit_url(short_sha, str(existing.get("url", "")), repo_web_url)
+        entry = {
+            "sha": short_sha,
+            "url": url,
+            "committed_at": committed_at,
+            "commit_date": commit_date,
+            "title": str(existing.get("title", "")).strip(),
+            "summary": str(existing.get("summary", "")).strip(),
+        }
+        index_by_sha[short_sha.lower()] = len(merged_records)
+        # Preserve prior order on equal timestamps (earlier index in sorted list is newer).
+        merged_records.append((entry, 0, -idx))
+
+    for idx, commit in enumerate(commits_for_run):
         full_sha = str(commit.get("sha", "")).strip()
         short_sha = full_sha[:7]
         if not short_sha:
             continue
         title = str(commit.get("message", "")).strip()
         summary = _find_ai_summary(full_sha, title)
+        committed_at = str(commit.get("committed_at", "")).strip()
+        commit_date = format_commit_date(committed_at, timezone_name) or str(
+            commit.get("commit_date", "")
+        ).strip()
+        url = _build_commit_url(full_sha, str(commit.get("html_url", "")), repo_web_url)
         entry = {
             "sha": short_sha,
-            "event": event_action or "opened",
+            "url": url,
+            "committed_at": committed_at,
+            "commit_date": commit_date,
             "title": title,
             "summary": summary,
         }
         key = short_sha.lower()
+        record = (entry, 1, idx)
         if key in index_by_sha:
-            merged[index_by_sha[key]] = entry
+            merged_records[index_by_sha[key]] = record
         else:
-            index_by_sha[key] = len(merged)
-            merged.append(entry)
-    return merged
+            index_by_sha[key] = len(merged_records)
+            merged_records.append(record)
+
+    merged_records.sort(
+        key=lambda item: _changelog_sort_key(item[0], item[1], item[2], timezone_name),
+        reverse=True,
+    )
+    return [entry for entry, _, _ in merged_records]
+
+
+def render_changelog_section(merged_log: list[dict[str, str]]) -> list[str]:
+    """Render the Change Log heading, persisted marker, and Markdown table."""
+    if not merged_log:
+        return []
+    lines = [
+        "",
+        "### Change Log",
+        encode_changelog_marker(merged_log),
+        "| Commit | Commit Date | Title | Summary |",
+        "| :--- | :--- | :--- | :--- |",
+    ]
+    for row in merged_log:
+        sha = str(row.get("sha", "")).strip()
+        url = str(row.get("url", "")).strip()
+        commit_cell = f"[`{sha}`]({url})" if url else f"`{sha}`"
+        raw_date = str(row.get("commit_date", "")).strip()
+        date_cell = f"`{raw_date}`" if raw_date and raw_date != "-" else "-"
+        t = str(row.get("title", "")).replace("|", "\\|")
+        title_cell = f"`{t}`" if t else "-"
+        s = str(row.get("summary", "")).replace("|", "\\|")
+        lines.append(f"| {commit_cell} | {date_cell} | {title_cell} | {s} |")
+    return lines
 
 
 def render_pr_summary_markdown(
@@ -642,6 +812,8 @@ def render_pr_summary_markdown(
     event_action: str = "opened",
     commits_for_run: list[dict[str, Any]] | None = None,
     existing_changelog: list[dict[str, str]] | None = None,
+    repo_web_url: str = "",
+    timezone_name: str = DEFAULT_TIMEZONE,
 ) -> str:
     """Render structured whole-PR summary JSON and cumulative per-commit Change Log into Markdown."""
     scope_line = f"{included_count} file(s) reviewed (+{total_additions} / -{total_deletions})"
@@ -663,6 +835,8 @@ def render_pr_summary_markdown(
             commits_for_run=commits_for_run or [],
             model_commit_changes=[],
             event_action=event_action,
+            repo_web_url=repo_web_url,
+            timezone_name=timezone_name,
         )
         base_lines = [
             AUTO_SUMMARY_MARKER,
@@ -671,20 +845,7 @@ def render_pr_summary_markdown(
             "",
             raw_output.strip(),
         ]
-        if merged_log:
-            base_lines.extend(
-                [
-                    "",
-                    "### Change Log",
-                    encode_changelog_marker(merged_log),
-                    "| Commit | Event | Title | Summary |",
-                    "| :--- | :--- | :--- | :--- |",
-                ]
-            )
-            for row in merged_log:
-                t = row["title"].replace("|", "\\|")
-                s = row["summary"].replace("|", "\\|")
-                base_lines.append(f"| `{row['sha']}` | `{row['event']}` | `{t}` | {s} |")
+        base_lines.extend(render_changelog_section(merged_log))
         return "\n".join(base_lines) + "\n"
 
     pr_type = str(data.get("pr_type", "other")).strip() or "other"
@@ -778,21 +939,10 @@ def render_pr_summary_markdown(
         commits_for_run=commits_for_run or [],
         model_commit_changes=data.get("commit_changes") or [],
         event_action=event_action,
+        repo_web_url=repo_web_url,
+        timezone_name=timezone_name,
     )
-    if merged_log:
-        lines.extend(
-            [
-                "",
-                "### Change Log",
-                encode_changelog_marker(merged_log),
-                "| Commit | Event | Title | Summary |",
-                "| :--- | :--- | :--- | :--- |",
-            ]
-        )
-        for row in merged_log:
-            t = row["title"].replace("|", "\\|")
-            s = row["summary"].replace("|", "\\|")
-            lines.append(f"| `{row['sha']}` | `{row['event']}` | `{t}` | {s} |")
+    lines.extend(render_changelog_section(merged_log))
 
     return "\n".join(lines) + "\n"
 
@@ -866,6 +1016,27 @@ def fetch_pr_files(
     return all_files
 
 
+def _parse_api_commit(item: dict[str, Any]) -> dict[str, Any] | None:
+    sha = str(item.get("sha", "")).strip()
+    if not sha:
+        return None
+    commit_obj = item.get("commit") if isinstance(item.get("commit"), dict) else {}
+    raw_msg = str(commit_obj.get("message", "") or "")
+    msg = raw_msg.splitlines()[0].strip() if raw_msg else ""
+    committed_at = str(
+        ((commit_obj.get("committer") or {}).get("date"))
+        or ((commit_obj.get("author") or {}).get("date"))
+        or ""
+    ).strip()
+    html_url = str(item.get("html_url", "")).strip()
+    return {
+        "sha": sha,
+        "message": msg,
+        "committed_at": committed_at,
+        "html_url": html_url,
+    }
+
+
 def fetch_pr_commits(
     *,
     api_url: str,
@@ -889,10 +1060,9 @@ def fetch_pr_commits(
         for item in raw:
             if not isinstance(item, dict):
                 continue
-            sha = str(item.get("sha", "")).strip()
-            msg = str((item.get("commit") or {}).get("message", "")).splitlines()[0].strip() if item.get("commit") else ""
-            if sha:
-                commits.append({"sha": sha, "message": msg})
+            parsed_commit = _parse_api_commit(item)
+            if parsed_commit:
+                commits.append(parsed_commit)
     return commits
 
 
@@ -925,10 +1095,9 @@ def fetch_compare_diff(
     for item in parsed.get("commits") or []:
         if not isinstance(item, dict):
             continue
-        sha = str(item.get("sha", "")).strip()
-        msg = str((item.get("commit") or {}).get("message", "")).splitlines()[0].strip() if item.get("commit") else ""
-        if sha:
-            commits.append({"sha": sha, "message": msg})
+        parsed_commit = _parse_api_commit(item)
+        if parsed_commit:
+            commits.append(parsed_commit)
 
     # When a single push contains multiple commits, enrich each commit with its changed filenames.
     if 1 < len(commits) <= 10:
@@ -943,6 +1112,12 @@ def fetch_compare_diff(
                         for cf in (c_data.get("files") or [])
                         if isinstance(cf, dict) and cf.get("filename")
                     ]
+                    if not c.get("html_url") and c_data.get("html_url"):
+                        c["html_url"] = str(c_data["html_url"]).strip()
+                    if not c.get("committed_at"):
+                        enriched = _parse_api_commit(c_data) if isinstance(c_data, dict) else None
+                        if enriched and enriched.get("committed_at"):
+                            c["committed_at"] = enriched["committed_at"]
                 except json.JSONDecodeError:
                     pass
 
@@ -1076,6 +1251,7 @@ def run_gemini_review(
     repo_rules_file: str,
     custom_instructions: str,
     review_language: str,
+    timezone_name: str = DEFAULT_TIMEZONE,
     github_token: str,
     gemini_api_key: str,
     api_url: str = "https://api.github.com",
@@ -1190,7 +1366,14 @@ def run_gemini_review(
         if not commits_for_run:
             head_sha_fallback = str((pr_data.get("head") or {}).get("sha", "")).strip()
             if head_sha_fallback:
-                commits_for_run = [{"sha": head_sha_fallback, "message": str(pr_data.get("title", "")).strip()}]
+                commits_for_run = [
+                    {
+                        "sha": head_sha_fallback,
+                        "message": str(pr_data.get("title", "")).strip(),
+                        "committed_at": str(pr_data.get("updated_at") or pr_data.get("created_at") or "").strip(),
+                        "html_url": "",
+                    }
+                ]
 
     selected_model, selected_tier = resolve_summary_model(
         requested_model=model,
@@ -1268,6 +1451,7 @@ def run_gemini_review(
     )
 
     head_sha = str((pr_data.get("head") or {}).get("sha", "")).strip()
+    repo_web_url = resolve_repo_web_url(pr_data, repository)
     if is_summary_run:
         formatted_comment = render_pr_summary_markdown(
             raw_output=raw_output,
@@ -1278,6 +1462,8 @@ def run_gemini_review(
             event_action=event_action or "opened",
             commits_for_run=commits_for_run,
             existing_changelog=existing_changelog,
+            repo_web_url=repo_web_url,
+            timezone_name=timezone_name,
         )
     else:
         formatted_comment = format_mention_comment(
@@ -1371,6 +1557,7 @@ def main() -> int:
         repo_rules_file=os.environ.get("INPUT_REPO_RULES_FILE", ".github/ai-review-rules.md").strip(),
         custom_instructions=os.environ.get("INPUT_CUSTOM_INSTRUCTIONS", "").strip(),
         review_language=os.environ.get("INPUT_REVIEW_LANGUAGE", "English").strip() or "English",
+        timezone_name=os.environ.get("INPUT_TIMEZONE", DEFAULT_TIMEZONE).strip() or DEFAULT_TIMEZONE,
         github_token=os.environ.get("GITHUB_TOKEN", "").strip(),
         gemini_api_key=os.environ.get("GEMINI_API_KEY", "").strip(),
         api_url=os.environ.get("INPUT_API_URL", os.environ.get("GITHUB_API_URL", "https://api.github.com")).strip(),

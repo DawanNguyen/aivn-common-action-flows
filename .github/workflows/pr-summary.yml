@@ -68,6 +68,11 @@ on:
         required: false
         default: "English"
         type: string
+      timezone:
+        description: "IANA timezone name or UTC offset for Commit Date in Change Log"
+        required: false
+        default: "Asia/Ho_Chi_Minh"
+        type: string
       manual_pr_number:
         description: "PR number when invoked manually via workflow_dispatch"
         required: false
@@ -185,5 +190,6 @@ jobs:
           repo-rules-file: ${{ inputs.repo_rules_file }}
           custom-instructions: ${{ inputs.custom_instructions }}
           review-language: ${{ inputs.review_language }}
+          timezone: ${{ inputs.timezone }}
           api-url: ${{ github.api_url }}
           dry-run: ${{ inputs.dry_run }}

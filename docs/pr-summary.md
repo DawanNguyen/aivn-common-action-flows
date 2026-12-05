@@ -32,7 +32,7 @@ flowchart TD
 
 1. **Never run before a pull request exists:** Raw `push` events without an open PR are always blocked. Summaries require a valid open PR number.
 2. **Whole-PR summary + incremental Change Log on pushes:** Top sections (`Summary`, `Changes`, `Review Focus`, `File Diff Manifest`, `Verification & Gaps`) always reflect the whole PR diff (`/pulls/{pr}/files`). When `pull_request` fires `synchronize`, the runner also fetches `/compare/{before}..{after}` so `Change Log` appends the new commit-by-commit changes (falling back to PR commits if `before` was rewritten by a force-push).
-3. **Single idempotent comment:** Updates the existing `<!-- aivn-ai-review:auto-summary -->` comment in place rather than creating duplicate comments, while keeping each commit row (`Commit`, `Event`, `Title`, `Summary`) in the `Change Log` table.
+3. **Single idempotent comment:** Updates the existing `<!-- aivn-ai-review:auto-summary -->` comment in place rather than creating duplicate comments, while keeping each commit row (`Commit` with direct commit link, `Commit Date` in `YYYY/MM/DD HH:mm` sorted latest first, `Title`, `Summary`) in the `Change Log` table.
 4. **Summary-only scope:** Comment mentions (`@CanhSatChinhTa`) belong to the separate [canh-sat-chinh-ta](canh-sat-chinh-ta.md) workflow.
 
 ### 3. Summary & Anti-Slop Rules
@@ -75,6 +75,7 @@ flowchart TD
 | `max_files` | `number` | `60` | Maximum number of changed files sent to Google AI API. |
 | `custom_instructions` | `string` | `""` | Extra prompt instructions from caller workflow. |
 | `review_language` | `string` | `"English"` | Output language for PR summaries. |
+| `timezone` | `string` | `"Asia/Ho_Chi_Minh"` | IANA timezone name or UTC offset used to format `Commit Date` (`YYYY/MM/DD HH:mm`) in `Change Log`. |
 | `manual_pr_number` | `string` | `""` | PR number when invoked manually via `workflow_dispatch`. |
 | `manual_prompt` | `string` | `""` | Optional focus prompt when invoked manually via `workflow_dispatch`. |
 | `dry_run` | `boolean` | `false` | Prepare diff prompt without calling Gemini API or posting PR comments. |

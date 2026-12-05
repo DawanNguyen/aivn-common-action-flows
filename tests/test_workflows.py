@@ -306,6 +306,7 @@ class TestWorkflowAndActionYaml(unittest.TestCase):
         self.assertNotIn("hydrogen_triggers", wc_inputs)
         self.assertNotIn("canh_sat_triggers", wc_inputs)
         self.assertEqual(wc_inputs["include_globs"]["default"], "*")
+        self.assertEqual(wc_inputs["timezone"]["default"], "Asia/Ho_Chi_Minh")
         self.assertIs(wc_inputs["skip_drafts"]["default"], True)
         self.assertIs(wc_inputs["allow_fork_prs"]["default"], False)
         self.assertIn("GEMINI_API_KEY", wf[True]["workflow_call"]["secrets"])
@@ -357,6 +358,7 @@ class TestWorkflowAndActionYaml(unittest.TestCase):
         caller_job = caller["jobs"]["pr-summary"]
         self.assertIn("pr-summary.yml@v1", caller_job["uses"])
         self.assertEqual(caller_job["with"]["summary_model"], "gemini-3.5-flash-lite")
+        self.assertEqual(caller_job["with"]["timezone"], "Asia/Ho_Chi_Minh")
         self.assertNotIn("hydrogen_model", caller_job["with"])
         self.assertNotIn("neon_model", caller_job["with"])
         self.assertEqual(caller_job["secrets"], "inherit")
