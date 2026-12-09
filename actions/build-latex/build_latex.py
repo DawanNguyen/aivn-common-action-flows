@@ -520,7 +520,7 @@ def run_step4_cleanup(repo_root: Path) -> int:
         print(f"  Removed {removed_wrappers} temporary wrapper file(s)")
 
     status = subprocess.run(
-        ["git", "-c", "core.quotepath=false", "status", "--short"],
+        ["git", "-c", f"safe.directory={repo_root.resolve()}", "-c", "core.quotepath=false", "status", "--short"],
         cwd=str(repo_root),
         text=True,
         encoding="utf-8",
