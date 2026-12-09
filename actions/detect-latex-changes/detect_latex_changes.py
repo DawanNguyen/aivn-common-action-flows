@@ -62,7 +62,7 @@ def find_forbidden_ai_paths(changed_non_deleted_files: list[str]) -> list[str]:
 
 def run_git(args: list[str], cwd: Path, check: bool = True) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        ["git", "-c", "core.quotepath=false", *args],
+        ["git", "-c", f"safe.directory={cwd.resolve()}", "-c", "core.quotepath=false", *args],
         cwd=str(cwd),
         text=True,
         encoding="utf-8",

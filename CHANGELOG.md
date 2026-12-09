@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-09
+
+### Fixed
+- Fixed Git ownership errors in containerized LaTeX change detection and cleanup by trusting the resolved checkout path for each Git command.
+
 ## [1.6.0] - 2026-12-05
 
 ### Changed

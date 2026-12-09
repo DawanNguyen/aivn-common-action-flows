@@ -3,6 +3,7 @@ import pathlib
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 SCRIPT_PATH = REPO_ROOT / "actions" / "detect-latex-changes" / "detect_latex_changes.py"
@@ -20,6 +21,23 @@ detect = load_module()
 
 
 class TestDetectLatexChanges(unittest.TestCase):
+    def test_run_git_trusts_resolved_worktree_and_preserves_cwd(self):
+        cwd = pathlib.Path("checkout path") / ".." / "caller checkout"
+
+        with patch.object(detect.subprocess, "run") as run:
+            result = detect.run_git(["rev-parse", "HEAD"], cwd=cwd, check=False)
+
+        run.assert_called_once_with(
+            ["git", "-c", f"safe.directory={cwd.resolve()}", "-c", "core.quotepath=false", "rev-parse", "HEAD"],
+            cwd=str(cwd),
+            text=True,
+            encoding="utf-8",
+            errors="strict",
+            capture_output=True,
+            check=False,
+        )
+        self.assertIs(result, run.return_value)
+
     def test_forbidden_ai_paths(self):
         files = [
             ".agents/skills/foo/SKILL.md",
